@@ -41,7 +41,8 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   the text's subject — words cut from the text are never used as a title. Each section of a document is
   shown with its first line, and a new section named like one the document already has continues
   that section instead of repeating its heading. A folder is chosen after the model names the text's
-  subject, and by its path as listed rather than by a number (a path with a document title after it
+  subject — what the text says of something (what it does or should do), not the example it starts from —
+  and by its path as listed rather than by a number (a path with a document title after it
   names that folder), and a title of four or more words found word for word in the text is asked again. The documents in a folder are
   shown by kind — grouped by the first word of their file names, the biggest groups first, each group with its count and its
   first and last titles — rather than as the first few by path, so a kind a folder keeps many of is seen however its names sort. Folder summaries and proposals go through ports (`ISummaryCache`, `IProposalLog`);

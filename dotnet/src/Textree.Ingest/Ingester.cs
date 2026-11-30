@@ -484,8 +484,11 @@ public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCa
         prompt.AppendLine($"- {Stay} — this folder itself: {hereLead}{here.Count} document{(here.Count == 1 ? "" : "s")} directly in it{hereList}");
         prompt.AppendLine();
         // Naming the subject before choosing steadies a model that samples: on a small test folder it cut wrong top-folder
-        // answers from 16 in 150 to 5 in 150.
-        prompt.AppendLine($"Answer with JSON only: {{\"subject\": \"<what the note is about, in a few words>\", \"choice\": \"<a folder's path exactly as listed>\"}} to go into that folder (any listed, at any depth), or with \"choice\": \"{Stay}\" to stay here. Name the subject first, then choose.");
+        // answers from 16 in 150 to 5 in 150. The subject is what the note says of something, not the example it starts
+        // from: a note that opens on a thing seen in one place (a photo) but asks how another part should behave (how a
+        // library names a conflict copy) was named after the example and stayed beside it — 28 in 100 answers, 9 in 100
+        // when the subject is asked for this way, with notes that belong where their example is unmoved.
+        prompt.AppendLine($"Answer with JSON only: {{\"subject\": \"<what the note says about something — what it does or should do — in a few words, not the example it starts from>\",\"choice\": \"<a folder's path exactly as listed>\"}} to go into that folder (any listed, at any depth), or with \"choice\": \"{Stay}\" to stay here. Name the subject first, then choose.");
         prompt.AppendLine("Go into a folder when the note is the kind of thing that folder holds — judge by its documents, not only its name. A folder that is only near the note's subject is not a fit: if no folder below is about the note's subject, stay here.");
         // One usable answer: a folder shown, or null for here.
         async Task<string?> OneAsync()
