@@ -519,10 +519,13 @@ public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCa
 
         // The walk's first decision is settled by agreement: a model that samples can pick a wrong
         // folder now and then, and a wrong folder takes every later choice with it — so can staying at
-        // the top, which leaves the note outside every folder. A second answer that agrees settles it;
-        // otherwise a third decides by majority, and with none the note stays here. Only the decisions
-        // the caller marks are settled this way: each costs one more call, and calls per text must stay
-        // nearly flat as a folder grows.
+        // the top, which leaves the note outside every folder. A second answer that agrees settles it.
+        // Two that differ are settled by the first answer given three times in at most five: a third
+        // answer siding with one of them was the wrong one about as often as a single answer is wrong
+        // (a folder beside the note's subject, 4 in 100 answers, or staying, 9 in 100), and nearly every
+        // wrong placement left was a split decided that way; with none given three times the note stays
+        // here. Only the decisions the caller marks are settled this way, and only a split asks more:
+        // calls per text must stay nearly flat as a folder grows.
         var first = await OneAsync();
         if (!agree)
         {
@@ -534,8 +537,32 @@ public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCa
             return first;
         }
         trace.Disagreements++;
-        var third = await OneAsync();
-        return third == first || (third is not null && third == second) ? third : null;
+        return await SettleSplitAsync([first, second], OneAsync);
+    }
+
+    /// <summary>Votes needed to settle a split decision, and the most answers asked for it.</summary>
+    internal const int SplitVotes = 3, SplitAnswers = 5;
+
+    /// <summary>
+    /// A split decision, settled by the first answer given <see cref="SplitVotes"/> times in at most
+    /// <see cref="SplitAnswers"/> answers (null — staying here — counts as an answer); with none, null.
+    /// Stops asking as soon as an answer has the votes, or no answer can still reach them.
+    /// </summary>
+    internal static async Task<string?> SettleSplitAsync(List<string?> answers, Func<Task<string?>> ask)
+    {
+        while (true)
+        {
+            var leader = answers.GroupBy(a => a ?? "").OrderByDescending(g => g.Count()).First();
+            if (leader.Count() >= SplitVotes)
+            {
+                return leader.Key.Length == 0 ? null : leader.Key;
+            }
+            if (leader.Count() + (SplitAnswers - answers.Count) < SplitVotes)
+            {
+                return null;
+            }
+            answers.Add(await ask());
+        }
     }
 
     /// <summary>The shown item an answer names — by its number, or failing that by its name — or null. A name that was not shown is never used.</summary>

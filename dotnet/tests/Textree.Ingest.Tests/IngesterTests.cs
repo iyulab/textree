@@ -288,27 +288,32 @@ public sealed class IngesterTests
     }
 
     [Theory]
-    [InlineData("garden", "garden", null, "garden")]
-    [InlineData("garden", "here", "garden", "garden")]
-    [InlineData("garden", "here", "here", null)]
-    [InlineData("garden", "kitchen", "kitchen", "kitchen")]
-    [InlineData("garden", "kitchen", "here", null)]
-    [InlineData("here", "here", null, null)]
-    [InlineData("here", "garden", "garden", "garden")]
-    [InlineData("here", "garden", "here", null)]
-    public async Task Going_into_a_folder_takes_two_agreeing_answers(string a, string b, string? c, string? into)
+    [InlineData("garden,garden", "garden")]
+    [InlineData("here,here", null)]
+    [InlineData("garden,here,garden,garden", "garden")]
+    [InlineData("garden,here,here,here", null)]
+    [InlineData("here,garden,garden,garden", "garden")]
+    [InlineData("garden,here,garden,here,garden", "garden")]
+    [InlineData("garden,here,garden,here,here", null)]
+    [InlineData("garden,kitchen,kitchen,kitchen", "kitchen")]
+    [InlineData("garden,kitchen,here,kitchen,here", null)]
+    [InlineData("garden,kitchen,here,garden,kitchen", null)]
+    public async Task Going_into_a_folder_takes_two_agreeing_answers_or_three_after_a_split(string asked, string? into)
     {
         using var s = Garden().File("kitchen/bread.md", "# Bread\n\nFlour, water, salt.\n");
-        var answers = new Queue<string>(new[] { a, b, c ?? "here" }.Append("here").Append("here"));
+        var script = asked.Split(',');
+        var answers = new Queue<string>(script);
+        var tops = 0;
         var chat = new ScriptedChat((prompt, _) =>
             ScriptedChat.AsksWhere(prompt) && prompt.Contains("You are in: the top folder")
-                ? $$"""{"choice":"{{answers.Dequeue()}}"}"""
+                ? $$"""{"choice":"{{(++tops > 0 && answers.Count > 0 ? answers.Dequeue() : "unasked")}}"}"""
                 : ScriptedChat.AsksWhere(prompt) ? """{"choice":"here"}"""
                 : """{"action":"new_document","name":"note","title":"Note"}""");
         var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("A short note about something."), null, Ct);
         var target = Assert.Single(result.Placement).Target;
         Assert.Equal(into is null ? "note.md" : into + "/note.md", target);
-        Assert.Equal(c is null ? 0 : 1, result.Trace.Disagreements);
+        Assert.Equal(script.Length, tops);
+        Assert.Equal(script.Length > 2 ? 1 : 0, result.Trace.Disagreements);
     }
 
     [Fact]
