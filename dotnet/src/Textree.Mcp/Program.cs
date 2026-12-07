@@ -64,8 +64,8 @@ if (endpoint is not null && model is not null)
 // An empty builder: no configuration from the environment or files, no logging to the console.
 var builder = Host.CreateEmptyApplicationBuilder(settings: null);
 builder.Services.AddSingleton(folder);
-builder.Services.AddSingleton(new IngestSetup(ingester));
-builder.Services
+builder.Services.AddSingleton<Plans>();
+var server = builder.Services
     .AddMcpServer(options =>
     {
         options.ServerInfo = new() { Name = "textree", Version = typeof(Folder).Assembly.GetName().Version?.ToString(3) ?? "0.0.0" };
@@ -73,7 +73,6 @@ builder.Services
     })
     .WithStdioServerTransport()
     .WithTools<Tools>()
-    .WithTools<IngestTool>()
     .WithRequestFilters(filters => filters.AddCallToolFilter(next => async (context, cancellationToken) =>
     {
         if (context.MatchedPrimitive is McpServerTool tool
@@ -83,5 +82,10 @@ builder.Services
         }
         return await next(context, cancellationToken);
     }));
+if (ingester is not null)
+{
+    builder.Services.AddSingleton(ingester);
+    server.WithTools<IngestTool>();
+}
 await builder.Build().RunAsync();
 return 0;

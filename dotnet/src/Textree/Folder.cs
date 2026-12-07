@@ -6,7 +6,7 @@ namespace Textree;
 /// <summary>Why the engine did not do what was asked.</summary>
 /// <param name="Kind"><c>usage</c> (the request is wrong), <c>refused</c> (it would break an
 /// invariant, or a plan is not what its operations give), <c>stale</c> (the folder changed since
-/// the plan was made) or <c>failed</c> (writing failed and was undone).</param>
+/// the plan or the page was made) or <c>failed</c> (writing failed and was undone).</param>
 /// <param name="Message">The lines the command line prints for the same input.</param>
 public sealed record EngineError(string Kind, string Message);
 
@@ -33,8 +33,35 @@ public sealed class Folder
     /// <summary>The links that do not resolve.</summary>
     public EngineResult Check() => Call("check", null);
 
-    /// <summary>The folder and document hierarchy, from <paramref name="path"/> (default: the root).</summary>
-    public EngineResult Tree(string? path = null) => Call("tree", new JsonObject { ["path"] = path });
+    /// <summary>
+    /// The folder and document hierarchy, from <paramref name="path"/> (default: the root). Folders deeper than
+    /// <paramref name="depth"/> levels, or that do not fit in <paramref name="maxTokens"/>, are folded to a count.
+    /// </summary>
+    public EngineResult Tree(string? path = null, long? depth = null, long? skip = null, long? maxTokens = null) =>
+        Call("tree", new JsonObject { ["path"] = path, ["depth"] = depth, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>The sections that use the words of <paramref name="query"/>, best first, as many as fit.</summary>
+    public EngineResult Find(string query, long maxTokens, string? path = null, string? tag = null, long? skip = null) =>
+        Call("find", new JsonObject { ["query"] = query, ["path"] = path, ["tag"] = tag, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>
+    /// A page of a document, of the section under a heading, or of the section a line is in;
+    /// <paramref name="next"/> is what the page before gave to read on.
+    /// </summary>
+    public EngineResult Read(string path, long maxTokens, string? section = null, long? line = null, string? next = null) =>
+        Call("read", new JsonObject { ["path"] = path, ["section"] = section, ["line"] = line, ["next"] = next, ["max_tokens"] = maxTokens });
+
+    /// <summary>The documents related to one, closest first, each with why.</summary>
+    public EngineResult Related(string path, long maxTokens, string? section = null, long? skip = null) =>
+        Call("related", new JsonObject { ["path"] = path, ["section"] = section, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>The links that do not resolve, as many as fit.</summary>
+    public EngineResult Broken(long maxTokens, string? path = null, long? skip = null) =>
+        Call("broken", new JsonObject { ["path"] = path, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>What the folder already holds about a new text: the material for deciding where it goes.</summary>
+    public EngineResult Prepare(string text, long maxTokens) =>
+        Call("prepare", new JsonObject { ["text"] = text, ["max_tokens"] = maxTokens });
 
     /// <summary>A document's text, headings, tags, links and the links that come to it.</summary>
     public EngineResult ReadDocument(string path) => Call("read_document", new JsonObject { ["path"] = path });

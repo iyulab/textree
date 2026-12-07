@@ -64,13 +64,19 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   nothing is written into the knowledge folder. No sampling values are sent unless `Sampling` sets
   them (`--llm-temperature` on the MCP server); temperature 0 makes the same question get the same
   answer.
-- The MCP server has two more tools: `edit_section` (plans a new body for one section) and
-  `ingest` (plans where new text goes; the one tool that reaches outside, to the language model
-  given with `--llm-endpoint` and `--llm-model`, with the key, if any, in `TEXTREE_LLM_KEY`).
-  Without a language model `ingest` answers with an error and the other tools work as before.
+- The MCP server has `edit_section` (plans a new body for one section), `find`, `related`, `prepare` and `plan_changes`
+  (several writes as one plan). Planning tools also give a `plan_id`, and `apply_plan` takes it in place of the plan; the checks are
+  the same. `ingest` (plans where new text goes) is listed only when a language model is given with
+  `--llm-endpoint` and `--llm-model`, with the key, if any, in `TEXTREE_LLM_KEY`; it is the one tool that reaches outside.
+- `skills/textree/SKILL.md`: an Agent Skill that tells an agent how to look things up, file new text and tidy a folder with the MCP server.
 
 ### Changed
 
+- The reading tools of the MCP server answer within `max_tokens` and send their result once, as text without
+  structured content. `read_document` gives pages of text (a section with `section` or `line`) instead of the
+  whole text with every position; `tree` folds what does not fit; `check` gives `{broken, total, next?}`. The links of a
+  document, which `read_document` gave, are in `related`. The `graph` tool is gone: the whole
+  graph of a folder does not fit an agent. The command line, the C interface and the .NET binding still have it.
 - The `tree` operation of the C interface takes `depth`, `skip` and `max_tokens`; folders that are not
   opened carry `folded`, the number of documents under them.
 

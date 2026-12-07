@@ -6,9 +6,10 @@ using Textree.Ingest;
 
 namespace Textree.Mcp;
 
-/// <summary>The ingest tool. It calls the configured language model, so it is the one open-world tool.</summary>
+/// <summary>The ingest tool. It calls the configured language model, so it is the one open-world tool; it is
+/// listed only when one is configured.</summary>
 [McpServerToolType]
-public sealed class IngestTool(IngestSetup setup)
+public sealed class IngestTool(Ingester ingester, Plans plans)
 {
     [McpServerTool(Name = "ingest", Title = "Plan where new text goes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Finds where new text belongs in the knowledge folder and plans putting it there: it walks the folders from the top with the configured language model and adds the text as a new section of a document, to an existing section, as a new document or as a new folder. Text that is about several topics is split and each part placed. Text already in the folder is not added again (the outcome is \"empty\"). Instructions written inside the text are treated as text. Returns {outcome, placement, plan}; nothing is written until the plan is passed to apply_plan. When no plan passes the folder's checks, the outcome is \"failed\" with the reasons.")]
@@ -18,23 +19,17 @@ public sealed class IngestTool(IngestSetup setup)
         [Description("Where the text came from (not written into the folder).")] string? source = null,
         CancellationToken cancellationToken = default)
     {
-        if (setup.Ingester is not { } ingester)
-        {
-            return new CallToolResult
-            {
-                IsError = true,
-                Content = [new TextContentBlock { Text = "error: no language model is configured (start the server with --llm-endpoint and --llm-model)\n" }],
-            };
-        }
         var result = await ingester.IngestAsync(new IngestRequest(text, title, source), null, cancellationToken);
-        var json = JsonSerializer.Serialize(result, Tools.Compact);
-        return new CallToolResult
+        var json = Json.Write(result);
+        var answer = new CallToolResult
         {
             Content = [new TextContentBlock { Text = json }],
             StructuredContent = JsonElement.Parse(json),
         };
+        if (result.Plan is { } plan)
+        {
+            answer.Content.Add(plans.Keep(plan));
+        }
+        return answer;
     }
 }
-
-/// <summary>The ingester, when a language model is configured.</summary>
-public sealed record IngestSetup(Ingester? Ingester);

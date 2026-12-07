@@ -8,7 +8,7 @@ itself should be reorganized; then it checks the result before anything is store
 Textree does not do storage. A consumer tells it how to read the hierarchy and how to commit a change set; the
 storage behind that may be a folder on disk, a network share or a database.
 
-> **Status: early.** Reading Markdown, the relation graph, and moving, renaming, deleting, splitting,
+> **Status: early.** Reading Markdown, the relation graph, looking things up, and moving, renaming, deleting, splitting,
 > merging, adding, appending and replacing documents or sections with links kept intact work and can be
 > tried from a checkout (below), on the command line or as an MCP server; so does ingest — placing new text
 > with a language model — through the MCP server. Nothing is released yet. Reorganizing by thresholds is
@@ -20,6 +20,10 @@ storage behind that may be a folder on disk, a network share or a database.
 cargo run --release -p textree-cli -- graph path/to/notes          # documents, links, tags, orphans
 cargo run --release -p textree-cli -- graph path/to/notes --json   # the full graph, with byte ranges
 cargo run --release -p textree-cli -- check path/to/notes          # broken links as path:line; exit 1 if any
+cargo run --release -p textree-cli -- find path/to/notes "when to water"    # the sections that use the words, best first
+cargo run --release -p textree-cli -- read path/to/notes trip.md --section "Day 1" --max-tokens 1000
+cargo run --release -p textree-cli -- related path/to/notes trip.md         # what belongs with it, and why
+cargo run --release -p textree-cli -- prepare path/to/notes new.md          # what is already there about a text
 cargo run --release -p textree-cli -- move path/to/notes a.md sub/a.md     # show the plan, change nothing
 cargo run --release -p textree-cli -- move path/to/notes a.md sub/a.md --apply
 cargo run --release -p textree-cli -- delete path/to/notes old.md --apply  # refused if links would break
@@ -50,10 +54,20 @@ As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.dll", "--
 
 | Tools | |
 |---|---|
-| `tree`, `read_document`, `graph`, `check` | read the folder |
-| `move`, `delete`, `split`, `merge`, `add_document`, `replace_document`, `edit_section` | return a plan, write nothing |
-| `ingest` | finds where new text belongs and returns a plan that puts it there (`{outcome, placement, plan}`) — the one tool that calls out, to the language model given at start |
-| `apply_plan` | the only tool that writes: it takes a plan unchanged, and refuses it if it was edited or the folder changed since |
+| `find`, `read_document`, `related`, `tree`, `check` | look things up: sections by their words, a document or section a page at a time, what is related and why, the hierarchy, broken links |
+| `prepare` | what the folder already holds about a new text: what is there, what differs, where it could go, which documents and tags fit |
+| `plan_changes` | plans several writes as one change |
+| `move`, `delete`, `split`, `merge`, `add_document`, `replace_document`, `edit_section` | plan one change |
+| `apply_plan` | the only tool that writes: it takes a plan by its `plan_id` (or the plan unchanged), and refuses it if the folder changed since |
+| `ingest` | listed only when a language model is given at start: that model finds where new text belongs, and the tool returns a plan (`{outcome, placement, plan}`) — the one tool that calls out |
+
+**Textree has no model of its own; attach one.** An agent is already a model: it reads with the tools above, decides,
+and has its plan checked. [`skills/textree/SKILL.md`](skills/textree/SKILL.md) tells it how, as an
+[Agent Skill](https://agentskills.io). An application without an agent gives a chat client to the ingest harness instead.
+
+**Answers fit.** Every look-up takes `max_tokens`, stays within it and says what is left and how to get it, so a folder of
+any size can be read. Models count tokens each in their own way: the number is an estimate that leans high.
+Finding goes by words, not by meaning, and keeps no index.
 
 Every tool declares its MCP safety hints. Results are the engine's JSON. The server writes only inside
 `--root`; its only network use is the language model given with `--llm-endpoint`, and the only setting it reads
@@ -82,6 +96,7 @@ For Linux (glibc, x64 or arm64) the native library can be built in a container:
 | **Model** | Two kinds of node: a *collection* (has children) and a *document* (Markdown body). Paths, depth, and a version per node supplied by the store |
 | **Markdown reading** | Links, wiki links (`[[name]]`), tags, headings — code is never read as a link |
 | **Relation graph** | Backlinks, tag → documents, broken links, orphans. Derived data: it can always be rebuilt from the documents |
+| **Look-ups** | Find sections by their words, read a page at a time, related documents with reasons, what is already there about a new text — each within a given room, worked out from the documents at the time of the question |
 | **Change sets** | Move or rename, delete, split a document into sections, merge documents, add a document, replace its text, append to it and give one of its sections a new body, with links rewritten so they keep meaning what they meant. Operations that only write text can be planned together as one change. A saved plan carries its operations and is applied only if they still give exactly that plan. Every change set is checked: content is preserved or its removal is explicit, links resolve, nothing is orphaned, the change stays within its budget (a count of touched nodes and rewritten bytes). A change is applied whole or not at all, and never over a stale plan |
 | **Thresholds** | Width, depth, length, cohesion and duplication measures that tell when a part of the hierarchy should be reorganized. Values come from a policy the consumer supplies |
 | **Ingest harness** | Places new text by walking the hierarchy from the top and repairs a change set that fails its checks (reorganizing a subtree when a threshold is crossed is planned). Uses a language model through a port |
@@ -99,7 +114,7 @@ For Linux (glibc, x64 or arm64) the native library can be built in a container:
 
 ## Out of scope
 
-Search and embeddings, rendering, storage, and ontologies (typed relations) — Textree's relations are links,
+Embeddings and stored indexes, a language model of its own, rendering, storage, and ontologies (typed relations) — Textree's relations are links,
 backlinks and tags.
 
 ## Planned packages

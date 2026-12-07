@@ -43,14 +43,14 @@ public sealed class Scratch : IDisposable
 
 public sealed class ServerTests
 {
-    private static async Task<McpClient> Start(Scratch s)
+    private static async Task<McpClient> Start(Scratch s, params string[] more)
     {
         var server = Path.Combine(AppContext.BaseDirectory, "Textree.Mcp.dll");
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = "textree",
             Command = "dotnet",
-            Arguments = [server, "--root", s.Root],
+            Arguments = [server, "--root", s.Root, .. more],
         });
         return await McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
     }
@@ -70,16 +70,26 @@ public sealed class ServerTests
 
     private static string Text(CallToolResult r) => ((TextContentBlock)r.Content[0]).Text;
 
-    [Fact]
-    public async Task Lists_thirteen_tools_with_safety_hints()
+    private static string PlanId(CallToolResult r) => ((TextContentBlock)r.Content[1]).Text["plan_id: ".Length..];
+
+    private static readonly string[] Names =
+    [
+        "add_document", "apply_plan", "check", "delete", "edit_section", "find", "merge", "move", "plan_changes", "prepare",
+        "read_document", "related", "replace_document", "split", "tree",
+    ];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lists_its_tools_with_safety_hints_and_ingest_only_with_a_language_model(bool model)
     {
         using var s = Folder();
-        await using var client = await Start(s);
+        await using var client = model
+            ? await Start(s, "--llm-endpoint", "http://127.0.0.1:9/v1", "--llm-model", "none")
+            : await Start(s);
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var names = tools.Select(t => t.Name).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(
-            new[] { "add_document", "apply_plan", "check", "delete", "edit_section", "graph", "ingest", "merge", "move", "read_document", "replace_document", "split", "tree" },
-            names);
+        var expected = model ? Names.Append("ingest") : Names;
+        Assert.Equal(expected.Order(StringComparer.Ordinal), tools.Select(t => t.Name).Order(StringComparer.Ordinal));
         foreach (var tool in tools)
         {
             Assert.Matches("^[a-zA-Z0-9_-]+$", tool.Name);
@@ -94,16 +104,127 @@ public sealed class ServerTests
     }
 
     [Fact]
-    public async Task Ingest_without_a_language_model_is_an_error_and_the_other_tools_still_work()
+    public async Task What_is_found_can_be_read_by_its_line()
+    {
+        using var s = Folder().File("notes/pump.md", "# Pump\n\n## Notes\n\nBuy oil.\n\n## Notes\n\nThe valve sticks in winter.\n");
+        await using var client = await Start(s);
+        var found = await Call(client, "find", new { query = "sticking valves in winter" });
+        Assert.Null(found.StructuredContent);
+        var hit = JsonNode.Parse(Text(found))!["hits"]![0]!;
+        Assert.Equal("notes/pump.md", hit["path"]!.GetValue<string>());
+        var page = await Call(client, "read_document", new { path = "notes/pump.md", line = hit["line"]!.GetValue<int>() });
+        Assert.Equal("## Notes\n\nThe valve sticks in winter.\n", JsonNode.Parse(Text(page))!["text"]!.GetValue<string>());
+        var related = JsonNode.Parse(Text(await Call(client, "related", new { path = "plan.md" })))!;
+        Assert.Equal("linked_from", related["related"]![0]!["why"]![0]!["how"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_document_is_read_to_its_end_in_pages_and_a_change_in_between_is_stale()
+    {
+        var text = string.Concat(Enumerable.Range(0, 400).Select(i => $"문장 {i} with \"words\".\n\n"));
+        using var s = new Scratch().File("long.md", text);
+        await using var client = await Start(s);
+        var whole = "";
+        string? next = null, second = null;
+        do
+        {
+            var page = JsonNode.Parse(Text(await Call(client, "read_document", new { path = "long.md", next, max_tokens = 1000 })))!;
+            whole += page["text"]!.GetValue<string>();
+            next = page["next"]?.GetValue<string>();
+            second ??= next;
+        }
+        while (next is not null);
+        Assert.Equal(text, whole);
+        s.File("long.md", "New.\n\n" + text);
+        var stale = await Call(client, "read_document", new { path = "long.md", next = second });
+        Assert.True(stale.IsError);
+        Assert.StartsWith("stale: long.md\n", Text(stale));
+    }
+
+    [Fact]
+    public async Task A_new_text_is_prepared_planned_as_one_change_and_applied_by_id()
     {
         using var s = Folder();
         await using var client = await Start(s);
-        var r = await Call(client, "ingest", new { text = "A new note." });
-        Assert.True(r.IsError);
-        Assert.Contains("no language model is configured", Text(r));
-        var tree = await Call(client, "tree", new { });
-        Assert.NotEqual(true, tree.IsError);
+        var material = JsonNode.Parse(Text(await Call(client, "prepare", new { text = "Back to [[index]].\n\nPack the tent." })))!;
+        Assert.Equal("notes/trip.md", material["known"]![0]!["at"]!["path"]!.GetValue<string>());
+        Assert.Equal(2, material["new"]![0]!.GetValue<int>());
+        var before = s.State();
+        var plan = await Call(client, "plan_changes", new
+        {
+            operations = new object[]
+            {
+                new { op = "add", path = "notes/packing.md", content = "# Packing\n\nPack the tent.\n" },
+                new { op = "append", path = "notes/trip.md", content = "See [[packing]]." },
+            },
+        });
+        Assert.NotEqual(true, plan.IsError);
+        Assert.Equal(before, s.State());
+        var applied = await Call(client, "apply_plan", new { plan_id = PlanId(plan) });
+        Assert.NotEqual(true, applied.IsError);
+        Assert.Equal("# Trip\n\nBack to [[index]].\n\nSee [[packing]].\n", s.Read("notes/trip.md"));
+        Assert.True(s.Exists("notes/packing.md"));
+        // The id runs the same checks as the plan.
+        var again = await Call(client, "apply_plan", new { plan_id = PlanId(plan) });
+        Assert.True(again.IsError);
+        Assert.StartsWith("stale: ", Text(again));
     }
+
+    [Fact]
+    public async Task Apply_plan_takes_a_plan_or_the_id_of_one_it_keeps()
+    {
+        using var s = Folder();
+        await using var client = await Start(s);
+        Assert.Equal("error: give plan_id or plan, one of them\n", Text(await Call(client, "apply_plan")));
+        Assert.Equal("error: no plan abc is kept; make the plan again\n", Text(await Call(client, "apply_plan", new { plan_id = "abc" })));
+        var refused = await Call(client, "delete", new { path = "plan.md" });
+        Assert.Single(refused.Content);
+    }
+
+    [Fact]
+    public async Task Every_reading_tool_stays_within_its_default_room_on_a_large_folder()
+    {
+        using var s = new Scratch();
+        for (var i = 0; i < 400; i++)
+        {
+            s.File($"area-{i % 9}/note-{i}.md", $"# Note {i}\n\n#tag{i % 5} 펌프 기록 [[gone-{i}]] [[note-{(i + 9) % 400}]]\n\n" + string.Concat(Enumerable.Repeat("Oil the \"pump\" 밸브.\n", i)));
+        }
+        await using var client = await Start(s);
+        foreach (var (tool, args, room) in new (string, object, int)[]
+        {
+            ("find", new { query = "pump 펌프 oil" }, 3000),
+            ("read_document", new { path = "area-3/note-399.md" }, 6000),
+            ("related", new { path = "area-3/note-399.md" }, 3000),
+            ("tree", new { }, 3000),
+            ("check", new { }, 3000),
+            ("prepare", new { text = "Oil the pump.\n\n펌프 기록" }, 4000),
+        })
+        {
+            var text = Text(await Call(client, tool, args));
+            Assert.InRange(Estimated(text), 1, room);
+        }
+    }
+
+    [Fact]
+    public async Task Characters_are_not_escaped_where_json_does_not_ask_for_it()
+    {
+        const string text = "🔧 done\u00A0🟢 \u2028 \\uD83D \\\\u0041 \"q\" \t\u0001 끝\n";
+        using var s = new Scratch().File("a.md", text);
+        await using var client = await Start(s);
+        var json = Text(await Call(client, "read_document", new { path = "a.md" }));
+        Assert.Equal(text, JsonNode.Parse(json)!["text"]!.GetValue<string>());
+        Assert.Contains("🔧 done\u00A0🟢", json);
+    }
+
+    /// <summary>The engine's estimate (see <c>look::size</c>).</summary>
+    private static int Estimated(string text) => (int)Math.Ceiling(text.EnumerateRunes().Sum(r => r.Value switch
+    {
+        ' ' => 1,
+        >= '0' and <= '9' => 6,
+        (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') => 2,
+        < 128 => 3,
+        _ => 6,
+    }) / 6.0);
 
     [Fact]
     public async Task Text_results_carry_letters_and_marks_as_written_not_as_escapes()
@@ -196,7 +317,7 @@ public sealed class ServerTests
         Assert.Equal("error: max_touched: expected integer\n", Text(huge));
         var check = await Call(client, "check");
         Assert.NotEqual(true, check.IsError);
-        Assert.Equal("no broken links\n", JsonNode.Parse(Text(check))!["text"]!.GetValue<string>());
+        Assert.Equal(0, JsonNode.Parse(Text(check))!["total"]!.GetValue<int>());
     }
 
     [Fact]
