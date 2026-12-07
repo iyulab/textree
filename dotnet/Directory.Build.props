@@ -9,6 +9,12 @@
     <Authors>iyulab</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/iyulab/textree</RepositoryUrl>
+    <!--
+      A project is packed only when it sets TextreePackage, and only when the native libraries of every
+      platform are given (TextreeNativeRoot, see src/Textree): a package without them would install and then
+      fail at the first call.
+    -->
+    <IsPackable>false</IsPackable>
     <!-- The Rust workspace that builds the native library. -->
     <TextreeCargoRoot>$(MSBuildThisFileDirectory)..</TextreeCargoRoot>
   </PropertyGroup>

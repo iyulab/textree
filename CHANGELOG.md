@@ -9,6 +9,9 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ### Added
 
+- The .NET packages `Textree` and `Textree.Ingest` can be packed. `Textree` carries the native library for
+  Windows, macOS and Linux (glibc 2.28 or later, and musl), each on x64 and arm64, and is not packed without all
+  eight. `dotnet/scripts/build-native.sh <rid>` builds one of them; it replaces `build-linux-native.sh`.
 - `append` adds text at the end of a document after a blank line; nothing already in it changes.
   `edit_section` replaces the body of one section — the text under a heading, up to the next
   heading of the same or a higher level — and keeps the heading line and everything outside the

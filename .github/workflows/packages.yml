@@ -1,0 +1,131 @@
+name: Packages
+
+# Builds the native library for the eight platforms the Textree package carries, packs Textree and
+# Textree.Ingest, and uses the packages as a reader would on each kind of system. Publishes nothing: publish.yml
+# calls this first.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/**
+      - Cargo.*
+      - dotnet/src/**
+      - dotnet/scripts/**
+      - dotnet/tests/package-consumer/**
+      - dotnet/Directory.Build.*
+      - .github/workflows/packages.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # github.workflow is the caller's name when publish.yml calls this, so the two do not cancel each other.
+  group: packages-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, runner: ubuntu-latest }
+          - { rid: linux-arm64, runner: ubuntu-24.04-arm }
+          - { rid: linux-musl-x64, runner: ubuntu-latest }
+          - { rid: linux-musl-arm64, runner: ubuntu-24.04-arm }
+          - { rid: osx-x64, runner: macos-latest }
+          - { rid: osx-arm64, runner: macos-latest }
+          - { rid: win-x64, runner: windows-latest }
+          - { rid: win-arm64, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - if: ${{ !startsWith(matrix.rid, 'linux') }}
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: dotnet/scripts/build-native.sh ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.rid }}
+          # target/native holds this platform's folder only.
+          path: target/native
+          if-no-files-found: error
+          retention-days: 1
+
+  pack:
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TextreeNativeRoot: ${{ github.workspace }}/native
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: native
+          merge-multiple: true
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Readme, license, API documentation, and the readme's example
+        uses: iyulab/dotnet-ci-actions/package-consumer-check@a42931da129ca3945a65dd263bac85376db164a3 # main
+        with:
+          project: dotnet/Textree.sln
+          readme: dotnet/src/Textree/README.md
+          min-snippets: '1'
+      - run: dotnet pack dotnet/Textree.sln -c Release -o packages
+      # The packages this repository publishes, and nothing else.
+      - run: |
+          ls packages
+          [ "$(cd packages && printf '%s\n' *.nupkg | sed -E 's/[.][0-9].*//' | sort | tr '\n' ' ')" = "Textree Textree.Ingest " ]
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: |
+            packages/*.nupkg
+            packages/*.snupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  consume:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: packages
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet/tests/package-consumer/run.sh packages
+        shell: bash
+
+  consume-musl:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: packages
+      - run: docker run --rm -v "$PWD:/w" -w /w mcr.microsoft.com/dotnet/sdk:10.0-alpine dotnet/tests/package-consumer/run.sh packages

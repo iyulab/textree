@@ -71,9 +71,8 @@ written cases in `tests/data/ingest` and reports the checks and where each text 
 **Textree does not judge sensitivity.** It treats every document the same way; whether a folder may hold
 secrets, and who may read it, is up to whoever runs it.
 
-For Linux (glibc, x64 or arm64) the native library can be built in a container:
-`dotnet/scripts/build-linux-native.sh amd64|arm64`, then
-`dotnet publish dotnet/src/Textree.Mcp -p:TextreeNativeLibrary=<the .so>`.
+The native library for another platform comes from `dotnet/scripts/build-native.sh <rid>` (for Linux it builds
+in a container), then `dotnet publish dotnet/src/Textree.Mcp -p:TextreeNativeLibrary=<that file>`.
 
 ## What it holds
 

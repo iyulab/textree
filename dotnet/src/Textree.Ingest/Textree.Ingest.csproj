@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TextreePackage>true</TextreePackage>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>markdown;knowledge;ingest;llm;notes</PackageTags>
     <Description>Places new text in a hierarchical Markdown folder: walks the hierarchy top-down with a language model, and returns a plan the Textree engine has checked.</Description>
     <AssemblyName>Textree.Ingest</AssemblyName>
     <RootNamespace>Textree.Ingest</RootNamespace>
