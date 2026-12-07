@@ -79,6 +79,11 @@ impl Snapshot {
         }
     }
 
+    /// The paths of [`Snapshot::documents`].
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
+        self.readings.keys().map(String::as_str)
+    }
+
     /// The documents that could be read, in path order: path, text without a byte order mark,
     /// the length of that mark (what positions in the reading are offset by), and the reading.
     pub(crate) fn documents(&self) -> impl Iterator<Item = (&str, &str, usize, &Reading)> {

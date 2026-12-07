@@ -4,7 +4,7 @@
 //! that is nearly there is reported with the words that differ, because a text that differs in
 //! one word can be news (`the meeting is at 4` after `the meeting is at 3`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -242,10 +242,7 @@ pub fn prepare(snapshot: &Snapshot, text: &str, max_tokens: usize) -> Result<Pre
     for (folder, _) in folders.into_iter().take(5) {
         let place = Place {
             folder: folder.to_string(),
-            documents: snapshot
-                .documents()
-                .filter(|(p, ..)| dir_of(p) == folder)
-                .count(),
+            documents: snapshot.paths().filter(|p| dir_of(p) == folder).count(),
             about: about(snapshot, folder),
         };
         if room.take(&place) {
@@ -327,8 +324,8 @@ fn standing_of(snapshot: &Snapshot, given: &[Block]) -> Vec<Paragraph> {
             }
         };
         for block in blocks(text).iter().filter(|b| !b.heading) {
-            let mut seen: BTreeSet<String> = BTreeSet::new();
-            let mut shared: BTreeMap<usize, usize> = BTreeMap::new();
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut shared: HashMap<usize, usize> = HashMap::new();
             for t in words::terms(block.text) {
                 if !seen.contains(&t.term) {
                     for i in users.get(&t.term).into_iter().flatten() {
@@ -339,8 +336,14 @@ fn standing_of(snapshot: &Snapshot, given: &[Block]) -> Vec<Paragraph> {
             }
             let wordless = seen.is_empty();
             let mut same: Option<String> = None;
+            if shared.is_empty() && !wordless {
+                continue;
+            }
             for (i, g) in all.iter_mut().enumerate() {
                 let n = shared.get(&i).copied().unwrap_or(0);
+                if n == 0 && !wordless {
+                    continue;
+                }
                 let both = g.terms.len() + seen.len();
                 // The same paragraph has the same terms.
                 if g.present.is_none()
@@ -464,8 +467,9 @@ fn about(snapshot: &Snapshot, folder: &str) -> String {
     let own = format!("{}.md", name_of(folder));
     let named = |wanted: &str| {
         snapshot
-            .documents()
-            .find(|(p, ..)| dir_of(p) == folder && fold(name_of(p)) == fold(wanted))
+            .paths()
+            .find(|p| dir_of(p) == folder && fold(name_of(p)) == fold(wanted))
+            .and_then(|p| snapshot.document(p))
     };
     [own.as_str(), "README.md", "index.md"]
         .iter()

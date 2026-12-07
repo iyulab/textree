@@ -1,11 +1,15 @@
 //! Path helpers: the engine's paths are relative to the root and `/`-separated.
 
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{is_nfc_quick, IsNormalized, UnicodeNormalization};
 
 /// The text in Unicode normalization form C. Names, headings and tags are compared in this
 /// form, so a name written in one form finds a file whose name is stored in the other (as file
 /// systems and keyboards often differ).
 pub fn nfc(text: &str) -> String {
+    // Nearly every text is composed already, and checking is much cheaper than composing.
+    if is_nfc_quick(text.chars()) == IsNormalized::Yes {
+        return text.to_string();
+    }
     text.nfc().collect()
 }
 

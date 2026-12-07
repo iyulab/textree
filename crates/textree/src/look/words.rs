@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::{is_nfc_quick, IsNormalized};
 
 use crate::path::{fold, nfc};
 
@@ -47,6 +48,12 @@ pub(super) fn is_paired(c: char) -> bool {
 /// Characters of a piece in normalization form C, each with the bytes it came from.
 fn composed(text: &str, start: usize, end: usize) -> Vec<(char, usize, usize)> {
     let piece = &text[start..end];
+    if is_nfc_quick(piece.chars()) == IsNormalized::Yes {
+        return piece
+            .char_indices()
+            .map(|(i, c)| (c, start + i, start + i + c.len_utf8()))
+            .collect();
+    }
     let mut out: Vec<(char, usize, usize)> = Vec::new();
     let mut from = 0;
     let mut cuts: Vec<usize> = piece

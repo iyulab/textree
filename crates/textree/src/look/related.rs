@@ -127,7 +127,7 @@ pub fn related(snapshot: &Snapshot, request: &RelatedRequest) -> Result<Related,
     }
 
     // Tags: how many documents carry each decides how much sharing it says.
-    let documents = snapshot.documents().count() as f64;
+    let documents = snapshot.paths().count() as f64;
     let own: BTreeSet<String> = reading
         .tags
         .iter()
@@ -156,7 +156,7 @@ pub fn related(snapshot: &Snapshot, request: &RelatedRequest) -> Result<Related,
         }
     }
     if section.is_none() {
-        for (other, ..) in snapshot.documents() {
+        for other in snapshot.paths() {
             if other != path && dir_of(other) == dir_of(path) {
                 items.entry(other.to_string()).or_default().push(Reason {
                     how: "same_folder",
@@ -338,6 +338,12 @@ impl Names {
         if self.names.is_empty() {
             return out;
         }
+        let mut by_first: HashMap<char, Vec<(&String, &String)>> = HashMap::new();
+        for (name, path) in &self.names {
+            if let Some(first) = name.chars().next() {
+                by_first.entry(first).or_default().push((name, path));
+            }
+        }
         let mut line = 1;
         let mut counted = 0;
         for segment in &reading.prose {
@@ -348,16 +354,16 @@ impl Names {
                 start += piece.len();
                 let folded = fold(piece);
                 let mut taken: Vec<(usize, usize)> = Vec::new();
-                let mut here: Vec<(&String, &String, usize)> = self
-                    .names
-                    .iter()
-                    .flat_map(|(name, path)| {
-                        folded
-                            .match_indices(name.as_str())
-                            .filter(|(i, _)| stands_alone(&folded, *i, i + name.len(), name))
-                            .map(move |(i, _)| (name, path, i))
-                    })
-                    .collect();
+                let mut here: Vec<(&String, &String, usize)> = Vec::new();
+                for (i, first) in folded.char_indices() {
+                    for (name, path) in by_first.get(&first).into_iter().flatten() {
+                        if folded[i..].starts_with(name.as_str())
+                            && stands_alone(&folded, i, i + name.len(), name)
+                        {
+                            here.push((name, path, i));
+                        }
+                    }
+                }
                 here.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.2.cmp(&b.2)));
                 for (name, path, i) in here {
                     let span = (i, i + name.len());
