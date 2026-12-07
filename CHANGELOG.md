@@ -93,6 +93,8 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ### Fixed
 
+- `Textree.Ingest` asks the model the same question on every platform. On Windows the lines of a prompt ended
+  with a carriage return and a line feed.
 - Text results of the MCP server carry letters and marks as written. Every letter outside ASCII, and marks
   such as a backtick, `<`, `&` and `'`, went out as a six-character escape (`\uXXXX`), so a document in a
   non-Latin script came back two to three times its length. Characters
