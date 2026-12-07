@@ -7,7 +7,7 @@
 //!
 //! **Room.** Every answer takes `max_tokens` and stays within it, counted on the answer's compact
 //! JSON with [`size::tokens`]. Language models count tokens each in their own way, so this is an
-//! estimate that leans high. What did not fit is never dropped in silence: the answer says how
+//! estimate that mostly comes out high. What did not fit is never dropped in silence: the answer says how
 //! much is left and how to ask for it.
 
 mod broken;

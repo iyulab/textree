@@ -132,6 +132,7 @@ fn hits_page_without_gaps_or_repeats() {
     let mut q = query("pump");
     q.max_tokens = 12_000;
     let mut seen = Vec::new();
+    assert!(find(&s, &q).unwrap().next.is_some());
     loop {
         let found = find(&s, &q).unwrap();
         assert!(json_tokens(&found) <= q.max_tokens);
@@ -511,7 +512,10 @@ fn prepare_offers_places_links_and_tags_already_in_use() {
         3000,
     )
     .unwrap();
-    assert!(m.sections.iter().any(|h| h.section == ["Soil", "Compost"]));
+    let order: Vec<&str> = m.sections.iter().map(|h| h.path.as_str()).collect();
+    // Both things the text is about: the soup (named in two documents), then the compost.
+    assert_eq!(order[..3], ["log.md", "kitchen/soup.md", "garden/soil.md"]);
+    assert_eq!(m.sections[2].section, ["Soil", "Compost"]);
     assert_eq!(m.folders[0].folder, "garden");
     assert_eq!(m.folders[0].about, "How the garden is kept.");
     assert!(m.links.iter().any(|l| l.path == "kitchen/soup.md"));

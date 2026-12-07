@@ -2,7 +2,7 @@
 //!
 //! A character count cannot stand for tokens: a word of English is about one token for four
 //! letters, while a Hangul or Han character is often a token of its own. The estimate weighs
-//! characters by kind, and leans high.
+//! characters by kind, and mostly comes out high.
 
 use serde::Serialize;
 

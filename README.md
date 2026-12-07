@@ -58,7 +58,7 @@ As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.dll", "--
 | `prepare` | what the folder already holds about a new text: what is there, what differs, where it could go, which documents and tags fit |
 | `plan_changes` | plans several writes as one change |
 | `move`, `delete`, `split`, `merge`, `add_document`, `replace_document`, `edit_section` | plan one change |
-| `apply_plan` | the only tool that writes: it takes a plan by its `plan_id` (or the plan unchanged), and refuses it if the folder changed since |
+| `apply_plan` | the only tool that writes: it takes a plan by its `plan_id` (or the plan unchanged), and refuses it if it was edited or the folder changed since |
 | `ingest` | listed only when a language model is given at start: that model finds where new text belongs, and the tool returns a plan (`{outcome, placement, plan}`) — the one tool that calls out |
 
 **Textree has no model of its own; attach one.** An agent is already a model: it reads with the tools above, decides,
@@ -66,7 +66,8 @@ and has its plan checked. [`skills/textree/SKILL.md`](skills/textree/SKILL.md) t
 [Agent Skill](https://agentskills.io). An application without an agent gives a chat client to the ingest harness instead.
 
 **Answers fit.** Every look-up takes `max_tokens`, stays within it and says what is left and how to get it, so a folder of
-any size can be read. Models count tokens each in their own way: the number is an estimate that leans high.
+any size can be read. Models count tokens each in their own way: the number is an
+estimate that mostly comes out high; text dense with HTML can take a few percent more than estimated.
 Finding goes by words, not by meaning, and keeps no index.
 
 Every tool declares its MCP safety hints. Results are the engine's JSON. The server writes only inside
