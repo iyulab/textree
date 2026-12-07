@@ -185,3 +185,56 @@ fn a_path_in_the_other_normalization_form_reads_the_stored_document() {
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(r["result"]["path"], decomposed);
 }
+
+#[test]
+fn look_ups_answer_within_their_room_and_say_what_is_wrong() {
+    let s = folder();
+    let found = s.call("find", json!({"query": "back day", "max_tokens": 500}));
+    assert_eq!(found["result"]["hits"][0]["path"], "notes/trip.md");
+    assert_eq!(
+        found["result"]["hits"][0]["section"],
+        json!(["Trip", "Day 1"])
+    );
+    let page = s.call(
+        "read",
+        json!({"path": "notes/trip.md", "line": 3, "max_tokens": 500}),
+    );
+    assert_eq!(page["result"]["text"], "## Day 1\n\nBack to [[index]].\n");
+    let related = s.call("related", json!({"path": "index.md", "max_tokens": 500}));
+    assert_eq!(related["result"]["related"][0]["path"], "notes/trip.md");
+    let broken = s.call("broken", json!({"max_tokens": 500}));
+    assert_eq!(broken["result"]["broken"][0]["link"], "[[nowhere]]");
+    let known = s.call(
+        "prepare",
+        json!({"text": "Back to [[index]].", "max_tokens": 500}),
+    );
+    assert_eq!(known["result"]["known"][0]["at"]["line"], 5);
+
+    for (op, args, message) in [
+        (
+            "find",
+            json!({"query": "x"}),
+            "error: missing argument: max_tokens\n",
+        ),
+        (
+            "find",
+            json!({"query": "x", "max_tokens": -1}),
+            "error: max_tokens: expected a whole number, 0 or more\n",
+        ),
+        (
+            "read",
+            json!({"path": "no.md", "max_tokens": 500}),
+            "error: no such document or folder: no.md\n",
+        ),
+        (
+            "read",
+            json!({"path": "../x.md", "max_tokens": 500}),
+            "error: path \"../x.md\"",
+        ),
+    ] {
+        let r = s.call(op, args);
+        assert_eq!(r["ok"], false);
+        assert_eq!(r["error"]["kind"], "usage");
+        assert!(r["error"]["message"].as_str().unwrap().starts_with(message));
+    }
+}

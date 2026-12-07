@@ -9,6 +9,21 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ### Added
 
+- Looking things up, for a reader with little room (`textree::look`; `textree find`, `read`, `related`,
+  `tree`, `prepare`; the same operations and `broken` in the C interface). Every answer stays within the `max_tokens` it is
+  given — an estimate that leans high, counted on the answer's JSON — and says how much is left and how
+  to ask for it. No model, network or stored index is used, and the same folder and question give the same answer.
+  - `find` ranks sections by the words of a question (BM25 over words, and over pairs of characters for Hangul, Han
+    and kana), in a folder or under a tag (`food` also takes `food/fresh`), each with the headings that lead to
+    it, its line, its size and the part that uses the words.
+  - `read` gives a document or one section a page at a time. The pages put together are the text; the
+    first of several carries an outline with sizes. A page asked for after the document changed is refused as stale.
+  - `related` lists documents that link, are linked, name each other without a link, share tags or share the
+    folder, closest first, each with the reason and the line it is written on.
+  - `prepare` tells what is already there about a new text: paragraphs that are in the folder and where, paragraphs
+    that are nearly there and the words that differ (one differing word is never called the same), sections
+    and folders it is close to, documents it names, and tags in use that fit.
+
 - `append` adds text at the end of a document after a blank line; nothing already in it changes.
   `edit_section` replaces the body of one section — the text under a heading, up to the next
   heading of the same or a higher level — and keeps the heading line and everything outside the
@@ -55,6 +70,9 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   Without a language model `ingest` answers with an error and the other tools work as before.
 
 ### Changed
+
+- The `tree` operation of the C interface takes `depth`, `skip` and `max_tokens`; folders that are not
+  opened carry `folded`, the number of documents under them.
 
 - A new name that some file system cannot hold is refused when the plan is made, on every platform:
   the characters `< > " | ? *` and control characters, a name that ends in a dot or a space, and the

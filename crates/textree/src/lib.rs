@@ -19,6 +19,7 @@
 mod anchors;
 mod change;
 mod graph;
+pub mod look;
 pub mod path;
 mod plan;
 mod port;

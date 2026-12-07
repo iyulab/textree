@@ -9,6 +9,9 @@ own terms — never in terms of a particular consuming project.
 - A model of a hierarchy of Markdown documents and collections.
 - Reading Markdown for links, wiki links, tags and headings.
 - A relation graph derived from the documents (backlinks, tags, broken links, orphans).
+- Looking things up in the hierarchy: finding sections by their words, reading a document a page at a time,
+  what is related to a document and why, and what is already there about a new text. Every answer is worked
+  out from the documents at the time of the question and stays within the room it is given.
 - Change sets and the checks every change set must pass.
 - Threshold measures and a reorganization policy.
 - An ingest harness that turns text into a change set with a language model.
@@ -16,7 +19,10 @@ own terms — never in terms of a particular consuming project.
 ## Out
 
 - **Storage.** Reading and committing go through a port the consumer implements.
-- **Search and embeddings.** A consumer may search however it likes; Textree places text by walking the hierarchy.
+- **Embeddings and stored indexes.** Finding goes by words. A consumer that searches by meaning does so on its own
+  side and reads what it found through Textree.
+- **A language model of its own.** Textree gives material and checks results; deciding and writing is done by
+  whatever model a consumer attaches — an agent through the MCP server, or a chat client given to the ingest harness.
 - **Rendering** Markdown to HTML.
 - **Ontologies.** Relations are links, backlinks and tags — not typed relations.
 - **Accounts, permissions, sync.** These belong to the consumer.

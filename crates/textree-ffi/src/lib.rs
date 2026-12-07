@@ -15,7 +15,12 @@
 //! |---|---|---|
 //! | `graph` | — | the relation graph (as `textree graph --json`) |
 //! | `check` | — | `{broken: [{path, line, link}], text}` (`text` as `textree check` prints it) |
-//! | `tree` | `path?` | the folder and document hierarchy, from `path` (default: the root) |
+//! | `tree` | `path?`, `depth?`, `skip?`, `max_tokens?` | the folder and document hierarchy, from `path` (default: the root); folders that are too deep or do not fit are `folded` to a count |
+//! | `find` | `query`, `path?`, `tag?`, `skip?`, `max_tokens` | `{hits: [{path, section, line, size, excerpt}], total, next?}` — sections that use the words, best first |
+//! | `read` | `path`, `section?` or `line?` or `next?`, `max_tokens` | a page of a document or section: `{path, section?, tags?, line, text, left?, next?, outline?}` |
+//! | `related` | `path`, `section?`, `skip?`, `max_tokens` | `{path, related: [{path, title, why}], total, next?}` |
+//! | `broken` | `path?`, `skip?`, `max_tokens` | the links that do not resolve: `{broken: [{path, line, link}], total, next?, unreadable?}` |
+//! | `prepare` | `text`, `max_tokens` | what is already there about a new text: `{paragraphs, new, known, sections, folders, links, tags}` |
 //! | `read_document` | `path` | `{path, text, headings, tags, links, backlinks}` |
 //! | `documents` | — | `{documents: [{path, text, headings}], unreadable: [{path, message}]}` — every readable document in one call |
 //! | `plan` | `operation` (or `operations`, several written-text operations as one plan), `policy?` | the plan (a change set, format 2) |
@@ -28,7 +33,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use textree::{build_graph, Graph, NodeKind, Op, Policy, ReadPort};
 use textree_folder::edit::{applied_line, apply_outside, plan_changes, Failure, FailureKind};
-use textree_folder::FolderStore;
+use textree_folder::{look, FolderStore};
 
 #[derive(Deserialize)]
 struct Request {
@@ -68,7 +73,6 @@ fn handle(request: &str) -> Result<Value, Failure> {
     match request.op.as_str() {
         "graph" => to_value(&graph_of(&store)),
         "check" => Ok(check(&store)),
-        "tree" => tree(&store, optional_str(args, "path")?.unwrap_or("")),
         "read_document" => read_document(&store, required_str(args, "path")?),
         "documents" => documents(&store),
         "plan" => {
@@ -90,6 +94,7 @@ fn handle(request: &str) -> Result<Value, Failure> {
             let planned = apply_outside(&store, received, "plan")?;
             Ok(json!({"applied": applied_line(&planned.changes)}))
         }
+        op if look::OPS.contains(&op) => look::answer(&store, op, args),
         other => Err(Failure::usage(format!("unknown op: {other}"))),
     }
 }
@@ -156,58 +161,6 @@ fn known_node(store: &FolderStore, path: &str) -> Result<(String, NodeKind), Fai
         .find(|n| n.path == stored)
         .map(|n| (stored.clone(), n.kind))
         .ok_or_else(|| Failure::usage(format!("no such document or folder: {path}")))
-}
-
-fn tree(store: &FolderStore, path: &str) -> Result<Value, Failure> {
-    let path = path.trim_end_matches('/');
-    let path = if path.is_empty() {
-        String::new()
-    } else {
-        match known_node(store, path)? {
-            (stored, NodeKind::Collection) => stored,
-            _ => return Err(Failure::usage(format!("not a folder: {path}"))),
-        }
-    };
-    let path = path.as_str();
-    let graph = graph_of(store);
-    let titles: std::collections::HashMap<&str, &str> = graph
-        .documents
-        .iter()
-        .filter_map(|d| {
-            d.headings
-                .iter()
-                .find(|h| h.level == 1)
-                .map(|h| (d.path.as_str(), h.text.as_str()))
-        })
-        .collect();
-    let mut nodes: Vec<(String, NodeKind)> = store
-        .list()
-        .nodes
-        .into_iter()
-        .map(|n| (n.path, n.kind))
-        .collect();
-    nodes.sort_by(|a, b| a.0.cmp(&b.0));
-    fn build(
-        at: &str,
-        nodes: &[(String, NodeKind)],
-        titles: &std::collections::HashMap<&str, &str>,
-    ) -> Vec<Value> {
-        nodes
-            .iter()
-            .filter(|(p, _)| textree::path::dir_of(p) == at)
-            .map(|(p, kind)| match kind {
-                NodeKind::Collection => {
-                    json!({"path": p, "kind": "collection", "children": build(p, nodes, titles)})
-                }
-                NodeKind::Document => match titles.get(p.as_str()) {
-                    Some(t) => json!({"path": p, "kind": "document", "title": t}),
-                    None => json!({"path": p, "kind": "document"}),
-                },
-                NodeKind::Asset => json!({"path": p, "kind": "asset"}),
-            })
-            .collect()
-    }
-    Ok(json!({"path": path, "kind": "collection", "children": build(path, &nodes, &titles)}))
 }
 
 fn documents(store: &FolderStore) -> Result<Value, Failure> {

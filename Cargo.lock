@@ -257,6 +257,7 @@ dependencies = [
 name = "textree-folder"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
  "textree",
 ]

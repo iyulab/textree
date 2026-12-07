@@ -15,6 +15,7 @@ use textree::{
 
 mod commit;
 pub mod edit;
+pub mod look;
 
 /// A hierarchy of documents stored in a folder.
 #[derive(Clone, Debug)]

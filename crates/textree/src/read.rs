@@ -116,6 +116,9 @@ pub struct Reading {
     pub footnotes: Vec<Footnote>,
     /// The front matter block, if the document starts with one.
     pub front_matter: Option<Range>,
+    /// The running text: what is left outside code, HTML, front matter, wiki links, link
+    /// destinations and reference definitions.
+    pub prose: Vec<Range>,
 }
 
 /// Reads a document. `text` has no byte order mark; `offset` is added to every range so that
@@ -422,7 +425,15 @@ pub fn read_document(text: &str, offset: usize) -> Reading {
         );
     }
     let consumed = merge(consumed);
-    for seg in complement(text.len(), &consumed) {
+    let running = complement(text.len(), &consumed);
+    let prose = running
+        .iter()
+        .map(|r| Range {
+            start: r.start + offset,
+            end: r.end + offset,
+        })
+        .collect();
+    for seg in running {
         scan_tags(text, seg, &lines, offset, &mut tags);
     }
 
@@ -437,6 +448,7 @@ pub fn read_document(text: &str, offset: usize) -> Reading {
         anchors,
         footnotes,
         front_matter,
+        prose,
     }
 }
 

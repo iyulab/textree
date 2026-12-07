@@ -2,6 +2,9 @@
 //!
 //! * `textree graph <folder> [--json]` — documents, links, tags, broken links and orphans.
 //! * `textree check <folder>` — list broken links; the exit code is 1 when there are any.
+//! * `textree find <folder> <words>`, `textree read <folder> <path>`, `textree related <folder>
+//!   <path>`, `textree tree <folder>` and `textree prepare <folder> <file>` — look things up, with
+//!   the answer, as one line of JSON, kept within `--max-tokens`.
 //! * `textree move <folder> <from> <to>` and `textree delete <folder> <path>` — plan a change
 //!   (and with `--apply` make it); links are rewritten so that they keep meaning what they meant.
 //! * `textree split <folder> <doc>` and `textree merge <folder> <into> <from>...` — turn one
@@ -18,9 +21,10 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use serde_json::json;
 use textree::path::dir_of;
 use textree::{build_graph, Graph};
-use textree_folder::FolderStore;
+use textree_folder::{look, FolderStore};
 
 #[derive(Parser)]
 #[command(
@@ -47,6 +51,88 @@ enum Command {
     Check {
         /// The folder to read
         folder: String,
+    },
+    /// Find the sections that use some words, best first (JSON)
+    Find {
+        /// The folder to read
+        folder: String,
+        /// The words to look for
+        query: String,
+        /// Only documents in this folder, relative to the folder
+        #[arg(long)]
+        path: Option<String>,
+        /// Only documents with this tag, or one under it
+        #[arg(long)]
+        tag: Option<String>,
+        /// Leave out this many of the best
+        #[arg(long)]
+        skip: Option<usize>,
+        /// Estimated tokens the answer may take
+        #[arg(long, default_value_t = 3000, value_name = "N")]
+        max_tokens: usize,
+    },
+    /// Read a document, or a section of it, a page at a time (JSON)
+    Read {
+        /// The folder to read
+        folder: String,
+        /// The document, relative to the folder
+        path: String,
+        /// Only the section under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Only the section this line is in
+        #[arg(long)]
+        line: Option<usize>,
+        /// The `next` of an earlier page
+        #[arg(long)]
+        next: Option<String>,
+        /// Estimated tokens the answer may take
+        #[arg(long, default_value_t = 6000, value_name = "N")]
+        max_tokens: usize,
+    },
+    /// Show what is related to a document, and why (JSON)
+    Related {
+        /// The folder to read
+        folder: String,
+        /// The document, relative to the folder
+        path: String,
+        /// Only the section under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Leave out this many of the closest
+        #[arg(long)]
+        skip: Option<usize>,
+        /// Estimated tokens the answer may take
+        #[arg(long, default_value_t = 3000, value_name = "N")]
+        max_tokens: usize,
+    },
+    /// Show the hierarchy of folders and documents, with what does not fit folded (JSON)
+    Tree {
+        /// The folder to read
+        folder: String,
+        /// Start at this folder, relative to the folder
+        #[arg(long)]
+        path: Option<String>,
+        /// How many levels of folders to open
+        #[arg(long)]
+        depth: Option<usize>,
+        /// Leave out this many of what is directly in the folder
+        #[arg(long)]
+        skip: Option<usize>,
+        /// Estimated tokens the answer may take; everything when left out
+        #[arg(long, value_name = "N")]
+        max_tokens: Option<usize>,
+    },
+    /// Show what the folder already holds about the text of a file (JSON)
+    Prepare {
+        /// The folder to read
+        folder: String,
+        /// A file with the new text (`-` reads standard input)
+        #[arg(value_name = "FILE")]
+        text: String,
+        /// Estimated tokens the answer may take
+        #[arg(long, default_value_t = 4000, value_name = "N")]
+        max_tokens: usize,
     },
     /// Move or rename a document, an asset or a folder; shows the plan, writes with --apply
     Move {
@@ -195,6 +281,64 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         }
+        Command::Find {
+            folder,
+            query,
+            path,
+            tag,
+            skip,
+            max_tokens,
+        } => look_up(
+            &folder,
+            "find",
+            json!({"query": query, "path": path, "tag": tag, "skip": skip, "max_tokens": max_tokens}),
+        ),
+        Command::Read {
+            folder,
+            path,
+            section,
+            line,
+            next,
+            max_tokens,
+        } => look_up(
+            &folder,
+            "read",
+            json!({"path": path, "section": section, "line": line, "next": next, "max_tokens": max_tokens}),
+        ),
+        Command::Related {
+            folder,
+            path,
+            section,
+            skip,
+            max_tokens,
+        } => look_up(
+            &folder,
+            "related",
+            json!({"path": path, "section": section, "skip": skip, "max_tokens": max_tokens}),
+        ),
+        Command::Tree {
+            folder,
+            path,
+            depth,
+            skip,
+            max_tokens,
+        } => look_up(
+            &folder,
+            "tree",
+            json!({"path": path, "depth": depth, "skip": skip, "max_tokens": max_tokens}),
+        ),
+        Command::Prepare {
+            folder,
+            text,
+            max_tokens,
+        } => match edit::read_text(&text) {
+            Ok(text) => look_up(
+                &folder,
+                "prepare",
+                json!({"text": text, "max_tokens": max_tokens}),
+            ),
+            Err(code) => code,
+        },
         Command::Move {
             folder,
             from,
@@ -405,4 +549,20 @@ fn name_of_link(link: &str) -> String {
         .unwrap_or(name)
         .trim_end_matches(".md")
         .to_string()
+}
+
+fn look_up(folder: &str, op: &str, args: serde_json::Value) -> ExitCode {
+    let answer = FolderStore::open(folder)
+        .map_err(textree_folder::edit::Failure::usage)
+        .and_then(|store| look::answer(&store, op, &args));
+    match answer {
+        Ok(answer) => {
+            println!("{answer}");
+            ExitCode::SUCCESS
+        }
+        Err(failure) => {
+            eprint!("{}", failure.text());
+            ExitCode::from(failure.exit_code())
+        }
+    }
 }

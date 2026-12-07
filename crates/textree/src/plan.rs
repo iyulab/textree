@@ -23,7 +23,7 @@ use crate::port::{Issue, Listing, Node, NodeKind, ReadPort};
 use crate::read::{read_document, RawLink, Reading, Syntax};
 use crate::resolve::{Index, Resolution};
 
-mod restructure;
+pub(crate) mod restructure;
 
 /// What planning needs to know about a hierarchy: its nodes and every readable document.
 pub struct Snapshot {
@@ -77,6 +77,19 @@ impl Snapshot {
             readings,
             unreadable,
         }
+    }
+
+    /// The documents that could be read, in path order: path, text without a byte order mark,
+    /// the length of that mark (what positions in the reading are offset by), and the reading.
+    pub(crate) fn documents(&self) -> impl Iterator<Item = (&str, &str, usize, &Reading)> {
+        self.readings.keys().filter_map(|path| self.document(path))
+    }
+
+    /// One document of [`Snapshot::documents`].
+    pub(crate) fn document(&self, path: &str) -> Option<(&str, &str, usize, &Reading)> {
+        let (path, (offset, reading)) = self.readings.get_key_value(path)?;
+        let text = std::str::from_utf8(&self.files[path][*offset..]).ok()?;
+        Some((path, text, *offset, reading))
     }
 
     /// The relation graph of this state.
@@ -255,55 +268,9 @@ fn edit_section_text(
 ) -> Result<String, PlanError> {
     let text = existing_text(snap, path)?;
     let (offset, reading) = &snap.readings[path];
-    let headings: Vec<&crate::read::Heading> =
-        reading.headings.iter().filter(|h| !h.nested).collect();
-    let wanted = crate::path::nfc(heading.trim());
-    let mut found: Vec<usize> = headings
-        .iter()
-        .enumerate()
-        .filter(|(_, h)| crate::path::nfc(h.text.trim()) == wanted)
-        .map(|(i, _)| i)
-        .collect();
-    if found.is_empty() {
-        let folded = crate::path::fold(heading.trim());
-        found = headings
-            .iter()
-            .enumerate()
-            .filter(|(_, h)| crate::path::fold(h.text.trim()) == folded)
-            .map(|(i, _)| i)
-            .collect();
-    }
-    let i = match found.as_slice() {
-        [i] => *i,
-        [] => {
-            return Err(PlanError::Usage(format!(
-                "no heading {heading:?} in {path}"
-            )))
-        }
-        _ => {
-            let lines: Vec<String> = found
-                .iter()
-                .map(|i| headings[*i].line.to_string())
-                .collect();
-            return Err(PlanError::Usage(format!(
-                "{path} has more than one heading {heading:?} (lines {}); name one that is unique",
-                lines.join(", ")
-            )));
-        }
-    };
-    let h = headings[i];
-    // The body starts after the heading's line.
-    let heading_end = h.range.end - offset;
-    let start = text[heading_end..]
-        .find('\n')
-        .map(|n| heading_end + n + 1)
-        .unwrap_or(text.len());
-    let end = headings[i + 1..]
-        .iter()
-        .find(|next| next.level <= h.level)
-        .map(|next| next.range.start - offset)
-        .unwrap_or(text.len());
-    let end = end.max(start);
+    let section = crate::look::sections::named(&text, *offset, &reading.headings, heading)
+        .map_err(|why| PlanError::Usage(why.in_document(path, heading)))?;
+    let (start, end) = (section.body, section.end);
     let mut body = content.trim_matches('\n').to_string();
     if !body.is_empty() {
         body.insert(0, '\n');

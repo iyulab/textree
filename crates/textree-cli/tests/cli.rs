@@ -210,3 +210,29 @@ fn the_summary_names_the_choice_made_between_two_documents_of_one_name() {
         "{text}"
     );
 }
+
+#[test]
+fn look_ups_print_one_line_of_json_and_fail_on_stderr() {
+    let s = Scratch::new();
+    s.file("a.md", "# A\n\n## Pump\n\nOil the pump.\n");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_textree"))
+            .arg(args[0])
+            .arg(s.path())
+            .args(&args[1..])
+            .output()
+            .unwrap()
+    };
+    let found = run(&["find", "oil"]);
+    assert!(found.status.success());
+    let text = stdout(&found);
+    assert_eq!(text.lines().count(), 1);
+    let found: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(found["hits"][0]["line"], 3);
+    let missing = run(&["read", "a.md", "--section", "Valve"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert_eq!(stderr(&missing), "error: no heading \"Valve\" in a.md\n");
+    let next = run(&["read", "a.md", "--next", "0-5-0"]);
+    assert_eq!(next.status.code(), Some(1));
+    assert!(stderr(&next).starts_with("stale: a.md\n"));
+}

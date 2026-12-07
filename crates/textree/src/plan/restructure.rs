@@ -143,7 +143,7 @@ fn same_anchor(fragment: &str, anchor: &str) -> bool {
 
 /// Which heading of a document a fragment names: the first whose anchor is the fragment, or
 /// whose anchor is the slug of the fragment (a wiki link writes the heading text).
-pub(super) fn heading_for(fragment: &str, anchors: &[String]) -> Option<usize> {
+pub(crate) fn heading_for(fragment: &str, anchors: &[String]) -> Option<usize> {
     let fragment = nfc(fragment);
     let lower = fragment.to_lowercase();
     let slug = github_slug(&fragment);
