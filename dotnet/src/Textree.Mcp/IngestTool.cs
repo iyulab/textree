@@ -10,8 +10,6 @@ namespace Textree.Mcp;
 [McpServerToolType]
 public sealed class IngestTool(IngestSetup setup)
 {
-    private static readonly JsonSerializerOptions Compact = new() { WriteIndented = false };
-
     [McpServerTool(Name = "ingest", Title = "Plan where new text goes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Finds where new text belongs in the knowledge folder and plans putting it there: it walks the folders from the top with the configured language model and adds the text as a new section of a document, to an existing section, as a new document or as a new folder. Text that is about several topics is split and each part placed. Text already in the folder is not added again (the outcome is \"empty\"). Instructions written inside the text are treated as text. Returns {outcome, placement, plan}; nothing is written until the plan is passed to apply_plan. When no plan passes the folder's checks, the outcome is \"failed\" with the reasons.")]
     public async Task<CallToolResult> Ingest(
@@ -29,7 +27,7 @@ public sealed class IngestTool(IngestSetup setup)
             };
         }
         var result = await ingester.IngestAsync(new IngestRequest(text, title, source), null, cancellationToken);
-        var json = JsonSerializer.Serialize(result, Compact);
+        var json = JsonSerializer.Serialize(result, Tools.Compact);
         return new CallToolResult
         {
             Content = [new TextContentBlock { Text = json }],

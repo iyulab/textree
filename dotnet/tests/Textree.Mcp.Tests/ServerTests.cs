@@ -106,6 +106,21 @@ public sealed class ServerTests
     }
 
     [Fact]
+    public async Task Text_results_carry_letters_and_marks_as_written_not_as_escapes()
+    {
+        using var s = new Scratch().File("회의.md", "# 회의록\n\n`코드` & <태그> 'café' + 日本\n");
+        await using var client = await Start(s);
+        var read = Text(await Call(client, "read_document", new { path = "회의.md" }));
+        Assert.Contains("`코드` & <태그> 'café' + 日本", read);
+        Assert.DoesNotContain("\\u", read);
+        var plan = await Call(client, "move", new { from = "회의.md", to = "보관/회의.md" });
+        Assert.DoesNotContain("\\u", Text(plan));
+        var applied = await Call(client, "apply_plan", new { plan = JsonNode.Parse(Text(plan)) });
+        Assert.NotEqual(true, applied.IsError);
+        Assert.True(s.Exists("보관/회의.md"));
+    }
+
+    [Fact]
     public async Task Edit_section_plans_a_new_body_under_one_heading()
     {
         using var s = new Scratch().File("a.md", "# A\n\n## Part\n\nold\n\n## Next\n\nkeep\n");

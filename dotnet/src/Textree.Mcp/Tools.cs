@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
@@ -23,7 +24,11 @@ public sealed class Tools(Folder folder)
         "A plan is refused if it was edited, or if the folder changed since it was made — make it again. " +
         "The engine does not judge whether any text is sensitive.";
 
-    private static readonly JsonSerializerOptions Compact = new() { WriteIndented = false };
+    /// <summary>
+    /// Results are read by a model, not put into a page: letters and marks go out as written. The
+    /// default encoder writes every letter outside ASCII as a six-character escape.
+    /// </summary>
+    internal static readonly JsonSerializerOptions Compact = new() { WriteIndented = false, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     // ---- reading ------------------------------------------------------------------------------
 

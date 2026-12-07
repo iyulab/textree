@@ -91,6 +91,13 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 - A change set has a `creates` list (new documents, never replacing a file) and a write can carry a
   `note` that the plan shows; both are optional in a saved plan.
 
+### Fixed
+
+- Text results of the MCP server carry letters and marks as written. Every letter outside ASCII, and marks
+  such as a backtick, `<`, `&` and `'`, went out as a six-character escape (`\uXXXX`), so a document in a
+  non-Latin script came back two to three times its length. Characters
+  outside the basic plane, such as emoji, are still escaped.
+
 ### Added
 
 - `Textree` for .NET (`dotnet/src/Textree`): a `Folder` over the C interface — graph, check, tree,
