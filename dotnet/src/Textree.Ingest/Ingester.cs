@@ -28,6 +28,10 @@ public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCa
     /// </summary>
     public ChatOptions? Sampling { get; init; }
 
+    /// <summary>Decides where a text goes and returns a checked plan. Writes nothing.</summary>
+    /// <param name="request">The text.</param>
+    /// <param name="options">Limits; the defaults when null.</param>
+    /// <param name="ct">Cancels the model calls.</param>
     public async Task<IngestResult> IngestAsync(IngestRequest request, IngestOptions? options = null, CancellationToken ct = default)
     {
         options ??= new IngestOptions();
@@ -441,10 +445,10 @@ public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCa
     private static IEnumerable<string> Below(Hierarchy h, string at, IReadOnlySet<string> leftBehind) =>
         h.SubfoldersOf(at).Where(f => !leftBehind.Contains(f));
 
-    /// <summary>One step of the walk: the folders below <paramref name="at"/> (two levels) or this folder itself. Null means here.</summary>
     /// <summary>The answer that keeps a note in the folder it is in.</summary>
     private const string Stay = "here";
 
+    /// <summary>One step of the walk: the folders below <paramref name="at"/> (two levels) or this folder itself. Null means here.</summary>
     private async Task<string?> ChooseFolderAsync(Hierarchy h, List<string> piece, int number, string at, IReadOnlySet<string> leftBehind, bool agree, IngestTrace trace, CancellationToken ct)
     {
         var shown = new List<string>();

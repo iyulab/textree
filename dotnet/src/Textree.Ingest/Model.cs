@@ -31,6 +31,7 @@ public sealed class IngestResult
     /// <summary><c>planned</c> (a checked plan), <c>empty</c> (everything is already there) or <c>failed</c>.</summary>
     [JsonPropertyName("outcome")] public required string Outcome { get; init; }
 
+    /// <summary>Where each piece of the text goes.</summary>
     [JsonPropertyName("placement")] public IReadOnlyList<Placement> Placement { get; init; } = [];
 
     /// <summary>The plan, for apply_plan — present when the outcome is <c>planned</c>.</summary>
@@ -49,15 +50,21 @@ public sealed class IngestResult
 /// <summary>What the harness did: each model call and each step of the walk.</summary>
 public sealed class IngestTrace
 {
+    /// <summary>The decisions, in the order they were made.</summary>
     public List<TraceStep> Steps { get; } = [];
+    /// <summary>How many times the model was called.</summary>
     public int ModelCalls { get; set; }
+    /// <summary>Tokens sent, as the model reported them.</summary>
     public long InputTokens { get; set; }
+    /// <summary>Tokens received, as the model reported them.</summary>
     public long OutputTokens { get; set; }
+    /// <summary>How many times a refused plan was made again.</summary>
     public int Repairs { get; set; }
     /// <summary>Model answers refused because they named something they were not shown.</summary>
     public int UnseenCitations { get; set; }
     /// <summary>Folder decisions where the first two answers disagreed and a third was asked.</summary>
     public int Disagreements { get; set; }
+    /// <summary>How long the ingest took.</summary>
     public TimeSpan Elapsed { get; set; }
 }
 

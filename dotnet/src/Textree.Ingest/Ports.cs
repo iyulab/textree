@@ -9,7 +9,9 @@ namespace Textree.Ingest;
 /// </summary>
 public interface ISummaryCache
 {
+    /// <summary>The summary kept for a folder at this version, or null.</summary>
     string? Get(string folder, string version);
+    /// <summary>Keeps the summary of a folder at this version.</summary>
     void Set(string folder, string version, string summary);
 }
 
@@ -18,9 +20,11 @@ public sealed class MemorySummaryCache : ISummaryCache
 {
     private readonly ConcurrentDictionary<string, (string Version, string Summary)> _entries = new();
 
+    /// <inheritdoc />
     public string? Get(string folder, string version) =>
         _entries.TryGetValue(folder, out var e) && e.Version == version ? e.Summary : null;
 
+    /// <inheritdoc />
     public void Set(string folder, string version, string summary) => _entries[folder] = (version, summary);
 }
 
@@ -37,5 +41,6 @@ public sealed record Proposal(string Id, DateTimeOffset At, IReadOnlyList<Placem
 /// </summary>
 public interface IProposalLog
 {
+    /// <summary>Called once for each ingest that gives a plan.</summary>
     void Proposed(Proposal proposal);
 }
