@@ -26,6 +26,10 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 - The .NET packages `Textree` and `Textree.Ingest` can be packed. `Textree` carries the native library for
   Windows, macOS and Linux (glibc 2.28 or later, and musl), each on x64 and arm64, and is not packed without all
   eight. `dotnet/scripts/build-native.sh <rid>` builds one of them; it replaces `build-linux-native.sh`.
+- Documents can come from a store of one's own instead of a folder. `StoredHierarchy` takes them with the versions that
+  store has for them, and turns a plan into `StoreChanges`: what has to still be so, renames, whole texts and deletes,
+  node by node, to commit in one transaction. In the C interface a request gives `snapshot` in place of `root`;
+  `apply` then runs the same checks, writes nothing and returns the changes.
 - `append` adds text at the end of a document after a blank line; nothing already in it changes.
   `edit_section` replaces the body of one section — the text under a heading, up to the next
   heading of the same or a higher level — and keeps the heading line and everything outside the

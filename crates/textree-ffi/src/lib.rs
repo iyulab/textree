@@ -1,11 +1,14 @@
-//! A C interface to Textree over a folder: one call, JSON in and JSON out.
+//! A C interface to Textree over a folder or over documents handed in: one call, JSON in and JSON out.
 //!
 //! ```text
 //! char *textree_call(const char *request);   // request and response are UTF-8 JSON
 //! void  textree_free(char *response);        // every response is freed with this
 //! ```
 //!
-//! A request is `{"op": <name>, "root": <folder>, "args": {...}}`. A response is
+//! A request is `{"op": <name>, "root": <folder>, "args": {...}}`, or has in place of `root` a
+//! `snapshot`: the documents themselves, from a store the engine does not know
+//! (`{"documents": [{"path", "version", "text"}], "assets": [{"path", "version"}]}`; `version` is the
+//! store's own, and `text` is null when the bytes are not UTF-8). A response is
 //! `{"ok": true, "result": ...}` or `{"ok": false, "error": {"kind": ..., "message": ...}}`, where
 //! `kind` is `usage`, `refused`, `stale` or `failed` and `message` is the text the command line
 //! prints for the same input. The binding carries the engine's results as they are; it adds no
@@ -25,6 +28,9 @@
 //! | `documents` | — | `{documents: [{path, text, headings}], unreadable: [{path, message}]}` — every readable document in one call |
 //! | `plan` | `operation` (or `operations`, several written-text operations as one plan), `policy?` | the plan (a change set, format 2) |
 //! | `apply` | `plan` | `{applied}` — the plan is written only if it is exactly what its operations give now |
+//!
+//! `apply` on a `snapshot` runs the same checks and writes nothing: its result also has `changes`
+//! ([`textree::StoreChanges`]), for the caller to commit in one transaction.
 
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -32,14 +38,20 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use textree::request::{applied_line, Failure, FailureKind};
-use textree::{build_graph, look, Graph, NodeKind, Op, Policy, ReadPort};
+use textree::request::{check_received, received_plan};
+use textree::{
+    build_graph, look, Graph, NodeKind, Op, Plan, Policy, ReadPort, Snapshot, StoredHierarchy,
+};
 use textree_folder::edit::{apply_outside, plan_changes};
 use textree_folder::FolderStore;
 
 #[derive(Deserialize)]
 struct Request {
     op: String,
-    root: String,
+    #[serde(default)]
+    root: Option<String>,
+    #[serde(default)]
+    snapshot: Option<StoredHierarchy>,
     #[serde(default)]
     args: Value,
 }
@@ -66,16 +78,65 @@ fn failure_json(f: &Failure) -> Value {
     json!({"kind": kind, "message": f.text()})
 }
 
+/// Where the documents are.
+enum Place {
+    Folder(FolderStore),
+    Given(StoredHierarchy),
+}
+
+impl Place {
+    fn port(&self) -> &dyn ReadPort {
+        match self {
+            Place::Folder(store) => store,
+            Place::Given(hierarchy) => hierarchy,
+        }
+    }
+
+    fn plan(&self, ops: &[Op], policy: &Policy) -> Result<Plan, Failure> {
+        match self {
+            Place::Folder(store) => plan_changes(store, ops, policy),
+            Place::Given(given) => textree::request::plan(&Snapshot::read(given), ops, policy),
+        }
+    }
+
+    fn apply(&self, received: &Value) -> Result<Value, Failure> {
+        match self {
+            Place::Folder(store) => {
+                let planned = apply_outside(store, received, "plan")?;
+                Ok(json!({"applied": applied_line(&planned.changes)}))
+            }
+            Place::Given(given) => {
+                let changes = received_plan(received, "plan")?;
+                let planned = check_received(&Snapshot::read(given), &changes, received)?;
+                let changes = given.changes(&planned).map_err(|why| Failure {
+                    kind: FailureKind::Failed,
+                    lines: vec![format!("error: {why}")],
+                })?;
+                Ok(json!({"applied": applied_line(&planned.changes), "changes": changes}))
+            }
+        }
+    }
+}
+
 fn handle(request: &str) -> Result<Value, Failure> {
     let request: Request =
         serde_json::from_str(request).map_err(|e| Failure::usage(format!("not a request: {e}")))?;
-    let store = FolderStore::open(&request.root).map_err(Failure::usage)?;
+    let place = match (request.root, request.snapshot) {
+        (Some(root), None) => Place::Folder(FolderStore::open(root).map_err(Failure::usage)?),
+        (None, Some(given)) => Place::Given(given),
+        _ => {
+            return Err(Failure::usage(
+                "not a request: give root or snapshot, one of them",
+            ))
+        }
+    };
+    let store = place.port();
     let args = &request.args;
     match request.op.as_str() {
-        "graph" => to_value(&graph_of(&store)),
-        "check" => Ok(check(&store)),
-        "read_document" => read_document(&store, required_str(args, "path")?),
-        "documents" => documents(&store),
+        "graph" => to_value(&graph_of(store)),
+        "check" => Ok(check(store)),
+        "read_document" => read_document(store, required_str(args, "path")?),
+        "documents" => documents(store),
         "plan" => {
             let ops: Vec<Op> = match args.get("operations") {
                 None | Some(Value::Null) => vec![field(args, "operation")?],
@@ -85,17 +146,16 @@ fn handle(request: &str) -> Result<Value, Failure> {
                 None | Some(Value::Null) => Policy::default(),
                 Some(_) => field(args, "policy")?,
             };
-            let planned = plan_changes(&store, &ops, &policy)?;
+            let planned = place.plan(&ops, &policy)?;
             to_value(&planned.changes)
         }
         "apply" => {
             let received = args
                 .get("plan")
                 .ok_or_else(|| Failure::usage("missing argument: plan"))?;
-            let planned = apply_outside(&store, received, "plan")?;
-            Ok(json!({"applied": applied_line(&planned.changes)}))
+            place.apply(received)
         }
-        op if look::OPS.contains(&op) => look::answer(&store, op, args),
+        op if look::OPS.contains(&op) => look::answer(store, op, args),
         other => Err(Failure::usage(format!("unknown op: {other}"))),
     }
 }
@@ -123,11 +183,11 @@ fn optional_str<'a>(args: &'a Value, name: &str) -> Result<Option<&'a str>, Fail
     }
 }
 
-fn graph_of(store: &FolderStore) -> Graph {
+fn graph_of(store: &dyn ReadPort) -> Graph {
     build_graph(store)
 }
 
-fn check(store: &FolderStore) -> Value {
+fn check(store: &dyn ReadPort) -> Value {
     let graph = graph_of(store);
     let mut text = String::new();
     for b in &graph.broken {
@@ -152,7 +212,7 @@ fn check(store: &FolderStore) -> Value {
 /// A path given to a read tool has to name a node of the folder as the engine lists it (hidden
 /// names and what lies behind symbolic links to folders are never listed). It is returned as the
 /// folder spells it, whichever normalization form it was given in.
-fn known_node(store: &FolderStore, path: &str) -> Result<(String, NodeKind), Failure> {
+fn known_node(store: &dyn ReadPort, path: &str) -> Result<(String, NodeKind), Failure> {
     textree::path::check_inside_root(path)
         .map_err(|why| Failure::usage(format!("path {path:?} {why}")))?;
     let nodes = store.list().nodes;
@@ -164,7 +224,7 @@ fn known_node(store: &FolderStore, path: &str) -> Result<(String, NodeKind), Fai
         .ok_or_else(|| Failure::usage(format!("no such document or folder: {path}")))
 }
 
-fn documents(store: &FolderStore) -> Result<Value, Failure> {
+fn documents(store: &dyn ReadPort) -> Result<Value, Failure> {
     let snapshot = textree::Snapshot::read(store);
     let graph = snapshot.graph();
     let mut docs = Vec::new();
@@ -188,7 +248,7 @@ fn documents(store: &FolderStore) -> Result<Value, Failure> {
     Ok(json!({"documents": docs, "unreadable": unreadable}))
 }
 
-fn read_document(store: &FolderStore, path: &str) -> Result<Value, Failure> {
+fn read_document(store: &dyn ReadPort, path: &str) -> Result<Value, Failure> {
     let path = match known_node(store, path)? {
         (stored, NodeKind::Document) => stored,
         _ => return Err(Failure::usage(format!("not a document: {path}"))),

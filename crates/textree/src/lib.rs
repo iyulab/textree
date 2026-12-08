@@ -26,6 +26,7 @@ mod port;
 mod read;
 pub mod request;
 mod resolve;
+mod stored;
 
 pub use anchors::{anchors_of, file_stem_of, github_slug};
 pub use change::{
@@ -41,3 +42,4 @@ pub use port::{
 };
 pub use read::{read_document, Footnote, Heading, Range, RawLink, Reading, RefDef, Syntax, TagUse};
 pub use resolve::{Index, Resolution};
+pub use stored::{Expected, Put, Rename, StoreChanges, StoredHierarchy, StoredText};

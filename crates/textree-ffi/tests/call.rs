@@ -238,3 +238,121 @@ fn look_ups_answer_within_their_room_and_say_what_is_wrong() {
         assert!(r["error"]["message"].as_str().unwrap().starts_with(message));
     }
 }
+
+/// A request on documents handed in rather than on a folder.
+fn given(snapshot: &Value, op: &str, args: Value) -> Value {
+    let request = json!({"op": op, "snapshot": snapshot, "args": args});
+    serde_json::from_str(&textree_ffi::call(&request.to_string())).unwrap()
+}
+
+fn snapshot() -> Value {
+    json!({
+        "documents": [
+            {"path": "index.md", "version": "7", "text": "# Index\n\nSee [trip](notes/trip.md) and [[nowhere]].\n"},
+            {"path": "notes/trip.md", "version": "3", "text": "# Trip\n\n## Day 1\n\nBack to [[index]].\n"},
+        ],
+        "assets": [{"path": "notes/map.png", "version": "a"}],
+    })
+}
+
+#[test]
+fn documents_handed_in_answer_as_the_same_folder_does() {
+    let s = folder();
+    s.file("notes/map.png", "x");
+    for (op, args) in [
+        ("graph", json!({})),
+        ("check", json!({})),
+        ("documents", json!({})),
+        ("tree", json!({})),
+        ("read_document", json!({"path": "notes/trip.md"})),
+        ("find", json!({"query": "trip", "max_tokens": 3000})),
+        ("related", json!({"path": "index.md", "max_tokens": 3000})),
+        ("broken", json!({"max_tokens": 3000})),
+        (
+            "prepare",
+            json!({"text": "Back to [[index]].", "max_tokens": 3000}),
+        ),
+        ("read_document", json!({"path": "gone.md"})),
+    ] {
+        let mut answer = given(&snapshot(), op, args.clone());
+        let mut folder = s.call(op, args);
+        // The versions are each store's own.
+        if op == "graph" {
+            for graph in [&mut answer, &mut folder] {
+                for d in graph["result"]["documents"].as_array_mut().unwrap() {
+                    d["version"].take();
+                }
+            }
+        }
+        assert_eq!(answer, folder, "{op}");
+    }
+}
+
+#[test]
+fn applying_on_documents_handed_in_gives_the_changes_to_commit() {
+    let plan = given(
+        &snapshot(),
+        "plan",
+        json!({"operation": {"op": "move", "from": "notes/trip.md", "to": "trip.md"}}),
+    )["result"]
+        .clone();
+    assert_eq!(
+        plan["reads"][0],
+        json!({"path": "index.md", "version": "7"})
+    );
+    let done = given(&snapshot(), "apply", json!({"plan": plan}));
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(
+        done["result"]["changes"],
+        json!({
+            "expected": [
+                {"path": "index.md", "version": "7"},
+                {"path": "notes/map.png", "version": null},
+                {"path": "notes/trip.md", "version": "3"},
+            ],
+            "renames": [{"from": "notes/trip.md", "to": "trip.md"}],
+            "puts": [{"path": "index.md", "content": "# Index\n\nSee [trip](trip.md) and [[nowhere]].\n"}],
+            "deletes": [],
+        })
+    );
+
+    // Any other document changed: stale, as in a folder.
+    let mut later = snapshot();
+    later["documents"][0]["version"] = json!("8");
+    let stale = given(&later, "apply", json!({"plan": plan}));
+    assert_eq!(stale["error"]["kind"], "stale");
+    // A document more: stale too.
+    let mut more = snapshot();
+    more["documents"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"path": "new.md", "version": "1", "text": ""}));
+    let stale = given(&more, "apply", json!({"plan": plan}));
+    assert_eq!(stale["error"]["kind"], "stale");
+    // A plan that was changed is refused.
+    let mut edited = plan.clone();
+    edited["writes"][0]["content"] = json!("gone");
+    let refused = given(&snapshot(), "apply", json!({"plan": edited}));
+    assert_eq!(refused["error"]["kind"], "refused");
+}
+
+#[test]
+fn a_request_names_a_folder_or_hands_documents_in() {
+    for request in [
+        json!({"op": "check"}),
+        json!({"op": "check", "root": ".", "snapshot": {"documents": []}}),
+    ] {
+        let r: Value = serde_json::from_str(&textree_ffi::call(&request.to_string())).unwrap();
+        assert_eq!(r["error"]["kind"], "usage");
+    }
+    let hidden = given(
+        &json!({"documents": [{"path": ".a/b.md", "version": "1", "text": ""}]}),
+        "check",
+        json!({}),
+    );
+    assert_eq!(hidden["error"]["kind"], "usage");
+    assert!(hidden["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("hidden"));
+}
