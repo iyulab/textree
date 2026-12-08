@@ -30,6 +30,9 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   store has for them, and turns a plan into `StoreChanges`: what has to still be so, renames, whole texts and deletes,
   node by node, to commit in one transaction. In the C interface a request gives `snapshot` in place of `root`;
   `apply` then runs the same checks, writes nothing and returns the changes.
+- .NET: `IKnowledgeStore` is the store to implement, `StoredTree` reads it and plans and applies on it, and
+  `KnowledgeStoreCheck` tests an implementation. `Folder` and `StoredTree` share the base `DocumentTree`.
+  `MemoryKnowledgeStore` is a store in memory.
 - `append` adds text at the end of a document after a blank line; nothing already in it changes.
   `edit_section` replaces the body of one section — the text under a heading, up to the next
   heading of the same or a higher level — and keeps the heading line and everything outside the

@@ -1,0 +1,107 @@
+using System.Text.Json.Nodes;
+
+namespace Textree;
+
+/// <summary>Why the engine did not do what was asked.</summary>
+/// <param name="Kind"><c>usage</c> (the request is wrong), <c>refused</c> (it would break an
+/// invariant, or a plan is not what its operations give), <c>stale</c> (the folder changed since
+/// the plan or the page was made) or <c>failed</c> (writing failed and was undone).</param>
+/// <param name="Message">The lines the command line prints for the same input.</param>
+public sealed record EngineError(string Kind, string Message);
+
+/// <summary>The outcome of one call: a result or an error.</summary>
+public sealed record EngineResult(JsonNode? Value, EngineError? Error)
+{
+    /// <summary>Whether the call gave a result.</summary>
+    public bool Ok => Error is null;
+}
+
+/// <summary>
+/// A hierarchy of Markdown documents, seen through the Textree engine: <see cref="Folder"/> is one on disk,
+/// <see cref="StoredTree"/> one read from a store of your own. Nothing is written except by <see cref="ApplyAsync"/>.
+/// </summary>
+public abstract class DocumentTree
+{
+    private protected DocumentTree()
+    {
+    }
+
+    /// <summary>Names this hierarchy: two with the same key are the same documents.</summary>
+    public abstract string Key { get; }
+
+    /// <summary>The relation graph: documents, links, tags, backlinks, broken links, orphans.</summary>
+    public EngineResult Graph() => Call("graph", null);
+
+    /// <summary>The links that do not resolve.</summary>
+    public EngineResult Check() => Call("check", null);
+
+    /// <summary>
+    /// The folder and document hierarchy, from <paramref name="path"/> (default: the root). Folders deeper than
+    /// <paramref name="depth"/> levels, or that do not fit in <paramref name="maxTokens"/>, are folded to a count.
+    /// </summary>
+    public EngineResult Tree(string? path = null, long? depth = null, long? skip = null, long? maxTokens = null) =>
+        Call("tree", new JsonObject { ["path"] = path, ["depth"] = depth, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>The sections that use the words of <paramref name="query"/>, best first, as many as fit.</summary>
+    public EngineResult Find(string query, long maxTokens, string? path = null, string? tag = null, long? skip = null) =>
+        Call("find", new JsonObject { ["query"] = query, ["path"] = path, ["tag"] = tag, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>
+    /// A page of a document, of the section under a heading, or of the section a line is in;
+    /// <paramref name="next"/> is what the page before gave to read on.
+    /// </summary>
+    public EngineResult Read(string path, long maxTokens, string? section = null, long? line = null, string? next = null) =>
+        Call("read", new JsonObject { ["path"] = path, ["section"] = section, ["line"] = line, ["next"] = next, ["max_tokens"] = maxTokens });
+
+    /// <summary>The documents related to one, closest first, each with why.</summary>
+    public EngineResult Related(string path, long maxTokens, string? section = null, long? skip = null) =>
+        Call("related", new JsonObject { ["path"] = path, ["section"] = section, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>The links that do not resolve, as many as fit.</summary>
+    public EngineResult Broken(long maxTokens, string? path = null, long? skip = null) =>
+        Call("broken", new JsonObject { ["path"] = path, ["skip"] = skip, ["max_tokens"] = maxTokens });
+
+    /// <summary>What the hierarchy already holds about a new text: the material for deciding where it goes.</summary>
+    public EngineResult Prepare(string text, long maxTokens) =>
+        Call("prepare", new JsonObject { ["text"] = text, ["max_tokens"] = maxTokens });
+
+    /// <summary>A document's text, headings, tags, links and the links that come to it.</summary>
+    public EngineResult ReadDocument(string path) => Call("read_document", new JsonObject { ["path"] = path });
+
+    /// <summary>Every readable document with its text and headings, in one call.</summary>
+    public EngineResult Documents() => Call("documents", null);
+
+    /// <summary>
+    /// Plans several operations that write the text of documents (add, replace, append,
+    /// edit_section — each on a different document) as one change. Writes nothing.
+    /// </summary>
+    public EngineResult PlanMany(JsonArray operations, JsonNode? policy = null) =>
+        Call("plan", new JsonObject { ["operations"] = operations.DeepClone(), ["policy"] = policy?.DeepClone() });
+
+    /// <summary>Plans an operation (<c>{"op": "move", ...}</c>). Writes nothing.</summary>
+    public EngineResult Plan(JsonNode operation, JsonNode? policy = null) =>
+        Call("plan", new JsonObject { ["operation"] = operation.DeepClone(), ["policy"] = policy?.DeepClone() });
+
+    /// <summary>
+    /// Writes a plan, only if nothing it read has changed and it is exactly what its operations
+    /// give on the documents now.
+    /// </summary>
+    public abstract ValueTask<EngineResult> ApplyAsync(JsonNode plan, CancellationToken cancellationToken = default);
+
+    /// <summary>The part of a request that says where the documents are, as JSON: <c>"root":…</c> or <c>"snapshot":…</c>.</summary>
+    private protected abstract string Place { get; }
+
+    private protected EngineResult Call(string op, JsonObject? args)
+    {
+        var request = $"{{\"op\":\"{op}\",{Place},\"args\":{(args ?? new JsonObject()).ToJsonString()}}}";
+        var response = JsonNode.Parse(Native.Call(request))!;
+        if (response["ok"]?.GetValue<bool>() == true)
+        {
+            return new EngineResult(response["result"]?.DeepClone(), null);
+        }
+        var error = response["error"]!;
+        return new EngineResult(null, new EngineError(
+            error["kind"]?.GetValue<string>() ?? "failed",
+            error["message"]?.GetValue<string>() ?? ""));
+    }
+}
