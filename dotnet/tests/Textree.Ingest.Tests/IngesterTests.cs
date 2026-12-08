@@ -85,6 +85,35 @@ public sealed class IngesterTests
     }
 
     [Fact]
+    public async Task Asks_the_same_and_plans_the_same_on_documents_from_a_store()
+    {
+        using var s = Garden();
+        var store = new MemoryKnowledgeStore("garden");
+        foreach (var path in new[] { "garden/garden.md", "garden/watering.md", "reading/books.md" })
+        {
+            store.Write(path, s.Read(path));
+        }
+        var tree = await StoredTree.ReadAsync(store, Ct);
+        var asked = new List<string>[] { [], [] };
+        ScriptedChat Chat(int i) => new((prompt, _) =>
+        {
+            asked[i].Add(prompt);
+            return prompt.Contains("You are in: the top folder")
+                ? """{"action":"descend","item":"garden"}"""
+                : """{"action":"append","item":"D2","heading":"Drip"}""";
+        });
+        var fromFolder = await new Ingester(new Folder(s.Root), Chat(0)).IngestAsync(new IngestRequest(Note), null, Ct);
+        var fromStore = await new Ingester(tree, Chat(1)).IngestAsync(new IngestRequest(Note), null, Ct);
+        Assert.NotEmpty(asked[0]);
+        Assert.Equal(asked[0], asked[1]);
+        Assert.Equal(fromFolder.Placement, fromStore.Placement);
+        Assert.True((await tree.ApplyAsync(fromStore.Plan!, Ct)).Ok);
+        Assert.True(new Folder(s.Root).Apply(fromFolder.Plan!).Ok);
+        var stored = (await store.ReadAsync(["garden/watering.md"], Ct)).Single();
+        Assert.Equal(s.Read("garden/watering.md"), System.Text.Encoding.UTF8.GetString(stored.Content.Span));
+    }
+
+    [Fact]
     public async Task A_folder_found_wrong_on_a_closer_look_is_left_once_and_not_offered_again()
     {
         using var s = Garden();

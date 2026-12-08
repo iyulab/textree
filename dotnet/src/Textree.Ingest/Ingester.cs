@@ -8,13 +8,13 @@ using Microsoft.Extensions.AI;
 namespace Textree.Ingest;
 
 /// <summary>
-/// Places new text in a folder. The text is cut into pieces by topic; each piece walks the
+/// Places new text in a hierarchy of documents. The text is cut into pieces by topic; each piece walks the
 /// hierarchy from the root, one folder at a time, and the model picks where it goes among what it
 /// is shown. The harness turns the choices into engine operations (it never writes paths or text
 /// itself), has the engine plan and check them as one change, and repairs a refused plan. The
 /// result is a plan for <c>apply_plan</c>; nothing is written here.
 /// </summary>
-public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCache? summaries = null, IProposalLog? log = null)
+public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISummaryCache? summaries = null, IProposalLog? log = null)
 {
     /// <summary>How many folder lines one step of the walk shows at most.</summary>
     private const int FolderLines = 60;
@@ -60,7 +60,7 @@ public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCa
 
     private async Task<IngestResult> RunAsync(IngestRequest request, IngestOptions options, IngestTrace trace, CancellationToken ct)
     {
-        var hierarchy = Hierarchy.Read(folder);
+        var hierarchy = Hierarchy.Read(tree);
         var text = request.Text.Replace("\r\n", "\n");
         if (request.Title is { Length: > 0 } title && Paragraphs.HeadingLevel(Paragraphs.Split(text).FirstOrDefault() ?? "") == 0)
         {
@@ -93,7 +93,7 @@ public sealed partial class Ingester(Folder folder, IChatClient chat, ISummaryCa
                 }
             }
             var (ops, placement) = Compose(hierarchy, pieces, choices);
-            var planned = folder.PlanMany(ops);
+            var planned = tree.PlanMany(ops);
             if (planned.Ok)
             {
                 return new IngestResult { Outcome = "planned", Placement = placement, Plan = planned.Value, Trace = trace };

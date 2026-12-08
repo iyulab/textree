@@ -6,6 +6,7 @@ namespace Textree.Ingest;
 /// Where folder summaries are kept between ingests. A summary is stored with the version of the
 /// part of the hierarchy it describes and is not used once that changes. The consumer decides
 /// where it lives (memory, a cache folder of its own) — never inside the knowledge folder.
+/// Keep one for each hierarchy: a folder is told apart by its path alone.
 /// </summary>
 public interface ISummaryCache
 {

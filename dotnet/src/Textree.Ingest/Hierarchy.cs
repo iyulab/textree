@@ -65,10 +65,10 @@ public sealed class Hierarchy
     /// <summary>Whether a path is a folder that holds documents, at any depth. The top is the empty path.</summary>
     public bool IsFolder(string path) => _folders.Contains(path);
 
-    /// <summary>Reads a folder through the engine.</summary>
-    public static Hierarchy Read(Folder folder)
+    /// <summary>Reads a hierarchy through the engine.</summary>
+    public static Hierarchy Read(DocumentTree tree)
     {
-        var result = folder.Documents();
+        var result = tree.Documents();
         if (result.Error is { } error)
         {
             throw new InvalidOperationException(error.Message);
