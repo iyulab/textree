@@ -79,6 +79,12 @@ jobs:
         with:
           project: dotnet/Textree.sln
           readme: dotnet/src/Textree/README.md
+          min-snippets: '2'
+      - name: The example in the readme of Textree.Mcp
+        uses: iyulab/dotnet-ci-actions/package-consumer-check@a42931da129ca3945a65dd263bac85376db164a3 # main
+        with:
+          project: dotnet/Textree.sln
+          readme: dotnet/src/Textree.Mcp/README.md
           min-snippets: '1'
       - run: dotnet pack dotnet/Textree.sln -c Release -o packages
       # The packages this repository publishes, and nothing else.

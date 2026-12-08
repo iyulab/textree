@@ -85,6 +85,9 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ### Changed
 
+- Planning outcomes and look-ups as JSON work on any read port, not only on a folder. In Rust, `Failure`, `FailureKind`
+  and `applied_line` moved from `textree_folder::edit` to `textree::request`, and `textree_folder::look::{answer, OPS}` to
+  `textree::look`.
 - The reading tools of the MCP server answer within `max_tokens` and send their result once, as text without
   structured content. `read_document` gives pages of text (a section with `section` or `line`) instead of the
   whole text with every position; `tree` folds what does not fit; `check` gives `{broken, total, next?}`. The links of a

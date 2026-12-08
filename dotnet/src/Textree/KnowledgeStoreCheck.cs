@@ -139,7 +139,7 @@ public static class KnowledgeStoreCheck
     private static async Task<string?> NeverReusesVersions(IKnowledgeStore store, CancellationToken ct)
     {
         var seen = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var text in new[] { "# A\n", "other", "# A\n", "more", "other" })
+        foreach (var text in new[] { "# A\n", "other", "# A\n", "words", "other" })
         {
             var result = await store.CommitAsync(new StoreChanges(await Expected(store, ct).ConfigureAwait(false), [], [new("a.md", text)], []), ct).ConfigureAwait(false);
             if (result.Changed.Count > 0)

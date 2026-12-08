@@ -87,6 +87,22 @@ public sealed class StoredTreeTests
     }
 
     [Fact]
+    public async Task What_is_a_document_is_told_as_the_engine_tells_it()
+    {
+        var store = Store();
+        string[] documents = ["UPPER.MD", "Mixed.Md", "a.b.md", "한글.md", "x/ .md"];
+        string[] assets = ["x.mdx", "x.md.bak", "LICENSE", "md", "folder.md.d/file", "xmd", "x.markdown"];
+        foreach (var path in documents.Concat(assets))
+        {
+            store.Write(path, "text\n");
+        }
+        var graph = (await StoredTree.ReadAsync(store, Ct)).Graph();
+        Assert.True(graph.Ok, graph.Error?.Message);
+        var read = graph.Value!["documents"]!.AsArray().Select(d => d!["path"]!.GetValue<string>());
+        Assert.Equal(documents.Concat(["index.md", "notes/trip.md"]).Order(StringComparer.Ordinal), read.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task An_empty_store_is_an_empty_hierarchy_that_can_be_added_to()
     {
         var store = new MemoryKnowledgeStore("empty");
@@ -176,8 +192,9 @@ public sealed class KnowledgeStoreCheckTests
         var n = 0;
         Assert.Contains(await Check(s => new Wrapped(s) { Lists = node => node with { Version = $"{Interlocked.Increment(ref n)}" } }),
             p => p.StartsWith("keeps versions while nothing changes:", StringComparison.Ordinal));
-        Assert.Contains(await Check(s => new Wrapped(s) { Lists = node => node with { Version = "always" } }),
-            p => p.StartsWith("never uses a version again for other content:", StringComparison.Ordinal));
+        // A version that is the length of the text: the same for texts that differ.
+        Assert.Contains("never uses a version again for other content: version 5 stood for two different texts",
+            await Check(s => new LengthAsVersion(s)));
     }
 
     [Fact]
@@ -185,6 +202,25 @@ public sealed class KnowledgeStoreCheckTests
     {
         var problems = await Check(s => new DropsRenames(s));
         Assert.Contains(problems, p => p.StartsWith("makes all changes at once:", StringComparison.Ordinal));
+    }
+
+    private sealed class LengthAsVersion(MemoryKnowledgeStore inner) : IKnowledgeStore
+    {
+        public string Key => inner.Key;
+
+        public async ValueTask<IReadOnlyList<StoredNode>> ListAsync(CancellationToken ct)
+        {
+            var nodes = await inner.ListAsync(ct);
+            return [.. (await ReadAsync([.. nodes.Select(n => n.Path)], ct)).Select(d => new StoredNode(d.Path, d.Version))];
+        }
+
+        public async ValueTask<IReadOnlyList<StoredDocument>> ReadAsync(IReadOnlyCollection<string> paths, CancellationToken ct) =>
+            [.. (await inner.ReadAsync(paths, ct)).Select(d => d with { Version = $"{d.Content.Length}" })];
+
+        public async ValueTask<CommitResult> CommitAsync(StoreChanges changes, CancellationToken ct) =>
+            changes.StaleAgainst(await ListAsync(ct)) is { Count: > 0 } stale
+                ? CommitResult.Stale(stale)
+                : await inner.CommitAsync(changes with { Expected = [.. (await inner.ListAsync(ct)).Select(n => new ExpectedNode(n.Path, n.Version))] }, ct);
     }
 
     private sealed class DropsRenames(MemoryKnowledgeStore inner) : IKnowledgeStore
