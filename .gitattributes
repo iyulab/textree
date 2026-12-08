@@ -1,0 +1,2 @@
+# Text is checked out as it is stored: tests compare bytes, and recorded answers are found by the exact text.
+* text=auto eol=lf

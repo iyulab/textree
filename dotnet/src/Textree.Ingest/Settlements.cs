@@ -29,6 +29,8 @@ public sealed class JsonLinesSettlements : IProposalLog
     private readonly Dictionary<string, Proposal> _open = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions Compact = new() { WriteIndented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    /// <summary>Keeps the records in a folder, which is made if it is not there.</summary>
+    /// <param name="directory">The folder for the two files.</param>
     public JsonLinesSettlements(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -36,8 +38,10 @@ public sealed class JsonLinesSettlements : IProposalLog
         _settled = Path.Combine(directory, "settled.jsonl");
     }
 
+    /// <summary>The file that holds the settlements.</summary>
     public string SettledPath => _settled;
 
+    /// <inheritdoc />
     public void Proposed(Proposal proposal)
     {
         _open[proposal.Id] = proposal;

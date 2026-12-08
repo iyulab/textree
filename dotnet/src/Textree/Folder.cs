@@ -13,6 +13,7 @@ public sealed record EngineError(string Kind, string Message);
 /// <summary>The outcome of one call: a result or an error.</summary>
 public sealed record EngineResult(JsonNode? Value, EngineError? Error)
 {
+    /// <summary>Whether the call gave a result.</summary>
     public bool Ok => Error is null;
 }
 
@@ -22,6 +23,8 @@ public sealed record EngineResult(JsonNode? Value, EngineError? Error)
 /// </summary>
 public sealed class Folder
 {
+    /// <summary>Opens a folder. Nothing is read until a method is called.</summary>
+    /// <param name="root">The folder that holds the documents.</param>
     public Folder(string root) => Root = root;
 
     /// <summary>The folder.</summary>

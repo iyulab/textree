@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TextreePackage>true</TextreePackage>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Description>Textree for .NET: a deterministic engine for hierarchical Markdown folders — links, backlinks, tags, and changes that keep links intact.</Description>
+    <PackageTags>markdown;knowledge;links;backlinks;wikilinks;notes</PackageTags>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!--
-    The native library. By default it is built from the Rust workspace with cargo (release).
-    Set TextreeNativeLibrary to a prebuilt file (for another platform) to use that instead.
+    Building here: the native library of this machine, built from the Rust workspace with cargo (release) and
+    copied next to the output. Set TextreeNativeLibrary to a prebuilt file (for another platform) to use that
+    instead.
   -->
   <PropertyGroup>
     <TextreeNativeName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libtextree_ffi.dylib</TextreeNativeName>
@@ -14,16 +18,36 @@
     <TextreeNativeName Condition="$([MSBuild]::IsOSPlatform('Windows'))">textree_ffi.dll</TextreeNativeName>
   </PropertyGroup>
 
-  <Target Name="BuildTextreeNative" BeforeTargets="AssignTargetPaths" Condition="'$(TextreeNativeLibrary)' == ''">
-    <Exec Command="cargo build --release --quiet -p textree-ffi" WorkingDirectory="$(TextreeCargoRoot)" />
+  <Target Name="BuildTextreeNative" BeforeTargets="AssignTargetPaths" Condition="'$(TextreeNativeLibrary)' == '' and '$(TextreeNativeRoot)' == ''">
+    <Exec Command="cargo build --release --quiet --locked -p textree-ffi" WorkingDirectory="$(TextreeCargoRoot)" />
     <PropertyGroup>
       <TextreeNativeLibrary>$(TextreeCargoRoot)/target/release/$(TextreeNativeName)</TextreeNativeLibrary>
     </PropertyGroup>
   </Target>
 
-  <Target Name="IncludeTextreeNative" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildTextreeNative">
+  <Target Name="IncludeTextreeNative" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildTextreeNative" Condition="'$(TextreeNativeRoot)' == ''">
     <ItemGroup>
-      <None Include="$(TextreeNativeLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+      <None Include="$(TextreeNativeLibrary)" Link="$([System.IO.Path]::GetFileName('$(TextreeNativeLibrary)'))" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
+  </Target>
+
+  <!--
+    Packing: TextreeNativeRoot holds one folder per runtime identifier with that platform's library, as
+    scripts/build-native.sh makes them. Each goes to runtimes/<rid>/native/, where the .NET host finds the one
+    for the machine it runs on. Packing fails if one is missing.
+  -->
+  <ItemGroup Condition="'$(TextreeNativeRoot)' != ''">
+    <TextreeNative Include="$(TextreeNativeRoot)/linux-x64/libtextree_ffi.so" Rid="linux-x64" />
+    <TextreeNative Include="$(TextreeNativeRoot)/linux-arm64/libtextree_ffi.so" Rid="linux-arm64" />
+    <TextreeNative Include="$(TextreeNativeRoot)/linux-musl-x64/libtextree_ffi.so" Rid="linux-musl-x64" />
+    <TextreeNative Include="$(TextreeNativeRoot)/linux-musl-arm64/libtextree_ffi.so" Rid="linux-musl-arm64" />
+    <TextreeNative Include="$(TextreeNativeRoot)/osx-x64/libtextree_ffi.dylib" Rid="osx-x64" />
+    <TextreeNative Include="$(TextreeNativeRoot)/osx-arm64/libtextree_ffi.dylib" Rid="osx-arm64" />
+    <TextreeNative Include="$(TextreeNativeRoot)/win-x64/textree_ffi.dll" Rid="win-x64" />
+    <TextreeNative Include="$(TextreeNativeRoot)/win-arm64/textree_ffi.dll" Rid="win-arm64" />
+    <None Include="@(TextreeNative)" Pack="true" PackagePath="runtimes/%(Rid)/native/" Visible="false" />
+  </ItemGroup>
+  <Target Name="CheckTextreeNative" BeforeTargets="GenerateNuspec" Condition="'$(TextreeNativeRoot)' != ''">
+    <Error Condition="!Exists('%(TextreeNative.Identity)')" Text="TextreeNativeRoot has no library for %(TextreeNative.Rid): %(TextreeNative.Identity)" />
   </Target>
 </Project>

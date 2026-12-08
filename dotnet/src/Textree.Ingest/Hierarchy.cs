@@ -9,7 +9,10 @@ public sealed record DocHeading(int Level, string Text, int Start, int End);
 /// <summary>A document as ingest sees it.</summary>
 public sealed record Doc(string Path, string Text, IReadOnlyList<DocHeading> Headings)
 {
+    /// <summary>The folder it is in (empty at the top).</summary>
     public string Folder => Hierarchy.DirOf(Path);
+
+    /// <summary>The file name.</summary>
     public string Name => Hierarchy.NameOf(Path);
 
     /// <summary>The first top-level heading, else the file name without <c>.md</c>.</summary>
@@ -53,10 +56,13 @@ public sealed class Hierarchy
         }
     }
 
+    /// <summary>Every readable document.</summary>
     public IReadOnlyCollection<Doc> Documents => _docs.Values;
 
+    /// <summary>The document at a path, or null.</summary>
     public Doc? Document(string path) => _docs.GetValueOrDefault(path);
 
+    /// <summary>Whether a path is a folder that holds documents, at any depth. The top is the empty path.</summary>
     public bool IsFolder(string path) => _folders.Contains(path);
 
     /// <summary>Reads a folder through the engine.</summary>
@@ -124,17 +130,20 @@ public sealed class Hierarchy
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())), 0, 12);
     }
 
+    /// <summary>The folder part of a path (empty at the top).</summary>
     public static string DirOf(string path)
     {
         var i = path.LastIndexOf('/');
         return i < 0 ? "" : path[..i];
     }
 
+    /// <summary>The last part of a path.</summary>
     public static string NameOf(string path)
     {
         var i = path.LastIndexOf('/');
         return i < 0 ? path : path[(i + 1)..];
     }
 
+    /// <summary>The path of a name in a folder (the empty folder is the top).</summary>
     public static string Join(string folder, string name) => folder.Length == 0 ? name : $"{folder}/{name}";
 }

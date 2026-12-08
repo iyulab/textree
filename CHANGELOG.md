@@ -23,6 +23,9 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   - `prepare` tells what is already there about a new text: paragraphs that are in the folder and where, paragraphs
     that are nearly there and the words that differ (one differing word is never called the same), sections
     and folders it is close to, documents it names, and tags in use that fit.
+- The .NET packages `Textree` and `Textree.Ingest` can be packed. `Textree` carries the native library for
+  Windows, macOS and Linux (glibc 2.28 or later, and musl), each on x64 and arm64, and is not packed without all
+  eight. `dotnet/scripts/build-native.sh <rid>` builds one of them; it replaces `build-linux-native.sh`.
 - `append` adds text at the end of a document after a blank line; nothing already in it changes.
   `edit_section` replaces the body of one section — the text under a heading, up to the next
   heading of the same or a higher level — and keeps the heading line and everything outside the
@@ -115,6 +118,8 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ### Fixed
 
+- `Textree.Ingest` asks the model the same question on every platform. On Windows the lines of a prompt ended
+  with a carriage return and a line feed.
 - Text results of the MCP server carry letters and marks as written. Every letter outside ASCII, and marks
   such as a backtick, `<`, `&` and `'`, went out as a six-character escape (`\uXXXX`), so a document in a
   non-Latin script came back two to three times its length. Characters

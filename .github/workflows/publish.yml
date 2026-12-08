@@ -1,0 +1,71 @@
+name: Publish
+
+# Publishes Textree and Textree.Ingest to nuget.org. Started by hand only: a push never publishes. The version is
+# typed in and must be the one the sources carry, with its own section in the changelog.
+# This repository holds no NuGet credential. The packages go up as the artifact `nuget-packages`, and the
+# organization's central workflow (iyulab/nuget-publish) pushes them; its allowlist names this file, so renaming
+# the file means updating that list first. The tag is made after the push succeeded.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to publish, as written in dotnet/Directory.Build.props
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: One version everywhere, and a changelog section for it
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          dotnet=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' dotnet/Directory.Build.props)
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "asked for $VERSION; dotnet $dotnet; cargo $cargo"
+          [ "$VERSION" = "$dotnet" ] && [ "$VERSION" = "$cargo" ]
+          grep -qF "## [$VERSION]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+
+  packages:
+    needs: check
+    uses: ./.github/workflows/packages.yml
+
+  test:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [packages, test]
+    uses: iyulab/nuget-publish/.github/workflows/request.yml@034089198ba7e678c9023d7e2f7c68658b0e15f7 # main
+    permissions: {}
+    secrets: inherit
+
+  tag:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          TAG: v${{ inputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "$TAG already exists."
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
