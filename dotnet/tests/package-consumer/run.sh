@@ -1,6 +1,6 @@
 #!/bin/sh
-# Uses the packed packages the way a reader of nuget.org would: a new console project takes Textree and
-# Textree.Ingest from a folder of packages, everything else from nuget.org, and runs Program.cs.
+# Uses the packed packages the way a reader of nuget.org would: a new console project takes Textree,
+# Textree.Ingest and Textree.Mcp from a folder of packages, everything else from nuget.org, and runs Program.cs.
 #   dotnet/tests/package-consumer/run.sh <folder with the .nupkg files>
 # POSIX sh, so that it also runs in an Alpine image.
 set -eu
@@ -38,6 +38,7 @@ cat > consumer.csproj <<EOF
   <ItemGroup>
     <PackageReference Include="Textree" Version="[$version]" />
     <PackageReference Include="Textree.Ingest" Version="[$version]" />
+    <PackageReference Include="Textree.Mcp" Version="[$version]" />
   </ItemGroup>
 </Project>
 EOF

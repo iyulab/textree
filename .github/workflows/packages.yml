@@ -1,7 +1,7 @@
 name: Packages
 
-# Builds the native library for the eight platforms the Textree package carries, packs Textree and
-# Textree.Ingest, and uses the packages as a reader would on each kind of system. Publishes nothing: publish.yml
+# Builds the native library for the eight platforms the Textree package carries, packs Textree,
+# Textree.Ingest and Textree.Mcp, and uses the packages as a reader would on each kind of system. Publishes nothing: publish.yml
 # calls this first.
 
 on:
@@ -84,7 +84,7 @@ jobs:
       # The packages this repository publishes, and nothing else.
       - run: |
           ls packages
-          [ "$(cd packages && printf '%s\n' *.nupkg | sed -E 's/[.][0-9].*//' | sort | tr '\n' ' ')" = "Textree Textree.Ingest " ]
+          [ "$(cd packages && printf '%s\n' *.nupkg | sed -E 's/[.][0-9].*//' | sort | tr '\n' ' ')" = "Textree Textree.Ingest Textree.Mcp " ]
       - uses: actions/upload-artifact@v7
         with:
           name: nuget-packages

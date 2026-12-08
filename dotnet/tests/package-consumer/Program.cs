@@ -2,8 +2,11 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Server;
 using Textree;
 using Textree.Ingest;
+using Textree.Mcp;
 
 var root = Directory.CreateTempSubdirectory("textree-consumer-").FullName;
 try
@@ -24,6 +27,15 @@ try
     // Text the folder already holds is recognized without asking the model.
     var known = await new Ingester(notes, new NoModel()).IngestAsync(new IngestRequest("Text already here."));
     Check(known.Outcome == "empty", $"ingest: {known.Outcome} {string.Join(' ', known.Violations ?? [])}");
+
+    // Documents from a store go through the same library, and the tools can be added to a server.
+    var store = new MemoryKnowledgeStore("consumer").Write("a.md", "# A\n\n[[b]]\n").Write("b.md", "# B\n");
+    var tree = await StoredTree.ReadAsync(store);
+    var stored = await tree.ApplyAsync(tree.Plan(new JsonObject { ["op"] = "move", ["from"] = "b.md", ["to"] = "c.md" }).Value!);
+    Check(stored.Ok, stored.Error?.Message);
+    var services = new ServiceCollection();
+    services.AddMcpServer().WithTextreeTools(tools => tools.Open = async (_, ct) => await StoredTree.ReadAsync(store, ct));
+    Check(services.Any(s => s.ServiceType == typeof(McpServerTool)), "no tools were added");
 
     Console.WriteLine($"ok {RuntimeInformation.RuntimeIdentifier} {typeof(Folder).Assembly.GetName().Version?.ToString(3)}");
     return 0;

@@ -2,14 +2,12 @@ using System.ClientModel;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using ModelContextProtocol.Protocol;
-using ModelContextProtocol.Server;
 using OpenAI;
 using Textree;
 using Textree.Ingest;
 using Textree.Mcp;
 
-// Textree.Mcp --root <folder> [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]
+// Textree.Mcp.Server --root <folder> [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]
 // An MCP server over stdio. Standard output carries MCP messages only. The language model's key,
 // if it needs one, is read from TEXTREE_LLM_KEY so it does not show in the process list.
 string? root = null, endpoint = null, model = null;
@@ -37,7 +35,7 @@ for (var i = 0; i < args.Length; i++)
 }
 if (root is null)
 {
-    Console.Error.WriteLine("usage: Textree.Mcp --root <folder> [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]");
+    Console.Error.WriteLine("usage: Textree.Mcp.Server --root <folder> [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]");
     return 2;
 }
 if (!Directory.Exists(root))
@@ -63,29 +61,17 @@ if (endpoint is not null && model is not null)
 
 // An empty builder: no configuration from the environment or files, no logging to the console.
 var builder = Host.CreateEmptyApplicationBuilder(settings: null);
-builder.Services.AddSingleton(folder);
-builder.Services.AddSingleton<Plans>();
-var server = builder.Services
+builder.Services
     .AddMcpServer(options =>
     {
         options.ServerInfo = new() { Name = "textree", Version = typeof(Folder).Assembly.GetName().Version?.ToString(3) ?? "0.0.0" };
-        options.ServerInstructions = Tools.Instructions;
+        options.ServerInstructions = TextreeTools.Instructions;
     })
     .WithStdioServerTransport()
-    .WithTools<Tools>()
-    .WithRequestFilters(filters => filters.AddCallToolFilter(next => async (context, cancellationToken) =>
+    .WithTextreeTools(options =>
     {
-        if (context.MatchedPrimitive is McpServerTool tool
-            && Arguments.Problem(tool.ProtocolTool, context.Params?.Arguments) is { } problem)
-        {
-            return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = problem + "\n" }] };
-        }
-        return await next(context, cancellationToken);
-    }));
-if (ingester is not null)
-{
-    builder.Services.AddSingleton(ingester);
-    server.WithTools<IngestTool>();
-}
+        options.Open = (_, _) => new(folder);
+        options.Ingester = ingester is null ? null : _ => ingester;
+    });
 await builder.Build().RunAsync();
 return 0;

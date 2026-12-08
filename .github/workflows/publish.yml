@@ -1,6 +1,6 @@
 name: Publish
 
-# Publishes Textree and Textree.Ingest to nuget.org. Started by hand only: a push never publishes. The version is
+# Publishes Textree, Textree.Ingest and Textree.Mcp to nuget.org. Started by hand only: a push never publishes. The version is
 # typed in and must be the one the sources carry, with its own section in the changelog.
 # This repository holds no NuGet credential. The packages go up as the artifact `nuget-packages`, and the
 # organization's central workflow (iyulab/nuget-publish) pushes them; its allowlist names this file, so renaming

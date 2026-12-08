@@ -33,6 +33,10 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 - .NET: `IKnowledgeStore` is the store to implement, `StoredTree` reads it and plans and applies on it, and
   `KnowledgeStoreCheck` tests an implementation. `Folder` and `StoredTree` share the base `DocumentTree`.
   `MemoryKnowledgeStore` is a store in memory.
+  `Ingester` takes any `DocumentTree`.
+- `Textree.Mcp` is now a library that adds the tools to an MCP server of your own (`WithTextreeTools`): the host gives the
+  documents for every call, can add arguments of its own to every tool, and can keep plans elsewhere. The stdio server
+  over a folder is `Textree.Mcp.Server`; start that project, or `Textree.Mcp.Server.dll`, where `Textree.Mcp` was started.
 - `append` adds text at the end of a document after a blank line; nothing already in it changes.
   `edit_section` replaces the body of one section — the text under a heading, up to the next
   heading of the same or a higher level — and keeps the heading line and everything outside the

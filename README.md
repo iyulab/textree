@@ -45,12 +45,12 @@ to a command or a tool is read the same way.
 An agent that speaks MCP can work on one folder through a stdio server (needs the .NET 10 SDK and Rust):
 
 ```sh
-dotnet run --project dotnet/src/Textree.Mcp -- --root path/to/notes
+dotnet run --project dotnet/src/Textree.Mcp.Server -- --root path/to/notes
 # with ingest: any OpenAI-compatible chat endpoint; the key, if it needs one, in TEXTREE_LLM_KEY
-dotnet run --project dotnet/src/Textree.Mcp -- --root path/to/notes --llm-endpoint http://127.0.0.1:8080/v1 --llm-model <name>
+dotnet run --project dotnet/src/Textree.Mcp.Server -- --root path/to/notes --llm-endpoint http://127.0.0.1:8080/v1 --llm-model <name>
 ```
 
-As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.dll", "--root", "<folder>"]}`.
+As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.Server.dll", "--root", "<folder>"]}`.
 
 | Tools | |
 |---|---|
@@ -83,11 +83,14 @@ added again, instructions inside the text are treated as text, and a plan the ch
 outcome is a failure with the reasons. Its quality is measured, not claimed: `dotnet/src/Textree.Eval` runs the
 written cases in `tests/data/ingest` and reports the checks and where each text went.
 
+**In a server of your own**, the same tools work on documents from your own store, chosen for every call:
+[`dotnet/src/Textree.Mcp`](dotnet/src/Textree.Mcp/README.md).
+
 **Textree does not judge sensitivity.** It treats every document the same way; whether a folder may hold
 secrets, and who may read it, is up to whoever runs it.
 
 The native library for another platform comes from `dotnet/scripts/build-native.sh <rid>` (for Linux it builds
-in a container), then `dotnet publish dotnet/src/Textree.Mcp -p:TextreeNativeLibrary=<that file>`.
+in a container), then `dotnet publish dotnet/src/Textree.Mcp.Server -p:TextreeNativeLibrary=<that file>`.
 
 ## What it holds
 
@@ -104,7 +107,8 @@ in a container), then `dotnet publish dotnet/src/Textree.Mcp -p:TextreeNativeLib
 ## Ports
 
 - **Hierarchy store** — read the nodes and their versions; `commit(change set, base version)` applies all of it or
-  none of it, and refuses when the base version is stale (the engine then reads again and replans).
+  none of it, and refuses when the base version is stale (the engine then reads again and replans). A folder is built
+  in; in .NET, implement `IKnowledgeStore` for a store of your own ([`dotnet/src/Textree`](dotnet/src/Textree/README.md)).
 - **Language model** — for the ingest harness only. The engine itself is deterministic.
 
 ## Modes
@@ -123,9 +127,9 @@ backlinks and tags.
 |---|---|
 | Rust crate `textree` | The engine |
 | NuGet `Textree` | .NET binding of the engine (over a C interface, `textree-ffi`) |
-| NuGet `Textree.Mcp` | The MCP server over a folder |
+| NuGet `Textree.Mcp` | The tools, for an MCP server of your own |
 | npm `@iyulab/textree` | WebAssembly build of the engine |
-| NuGet `Textree.Ingest` | The ingest harness, adding its tools to the MCP server |
+| NuGet `Textree.Ingest` | The ingest harness |
 
 ## License
 

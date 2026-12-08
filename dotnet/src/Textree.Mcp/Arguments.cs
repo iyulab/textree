@@ -9,7 +9,7 @@ namespace Textree.Mcp;
 /// missing or mistyped argument comes back as a tool error that says which and why
 /// (<c>error: missing argument: path</c>) rather than a generic failure.
 /// </summary>
-public static class Arguments
+internal static class Arguments
 {
     public static string? Problem(Tool tool, IDictionary<string, JsonElement>? arguments)
     {

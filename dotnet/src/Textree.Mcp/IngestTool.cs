@@ -8,8 +8,7 @@ namespace Textree.Mcp;
 
 /// <summary>The ingest tool. It calls the configured language model, so it is the one open-world tool; it is
 /// listed only when one is configured.</summary>
-[McpServerToolType]
-public sealed class IngestTool(Ingester ingester, Plans plans)
+internal sealed class IngestTool(Ingester ingester, Plans plans)
 {
     [McpServerTool(Name = "ingest", Title = "Plan where new text goes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Finds where new text belongs in the knowledge folder and plans putting it there: it walks the folders from the top with the configured language model and adds the text as a new section of a document, to an existing section, as a new document or as a new folder. Text that is about several topics is split and each part placed. Text already in the folder is not added again (the outcome is \"empty\"). Instructions written inside the text are treated as text. Returns {outcome, placement, plan}; nothing is written until the plan is passed to apply_plan. When no plan passes the folder's checks, the outcome is \"failed\" with the reasons.")]
@@ -28,7 +27,7 @@ public sealed class IngestTool(Ingester ingester, Plans plans)
         };
         if (result.Plan is { } plan)
         {
-            answer.Content.Add(plans.Keep(plan));
+            answer.Content.Add(await plans.Keep(plan, cancellationToken));
         }
         return answer;
     }

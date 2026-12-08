@@ -1,14 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <Description>An MCP server (stdio) over a folder of Markdown documents: read the hierarchy and its links, and change it without breaking them.</Description>
+    <TextreePackage>true</TextreePackage>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>markdown;knowledge;mcp;modelcontextprotocol;agent</PackageTags>
+    <Description>The Textree tools for an MCP server of your own: an agent reads a hierarchy of Markdown documents and its links, from a folder or your own store, and changes it without breaking them.</Description>
     <AssemblyName>Textree.Mcp</AssemblyName>
     <RootNamespace>Textree.Mcp</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Textree/Textree.csproj" />

@@ -45,7 +45,7 @@ public sealed class ServerTests
 {
     private static async Task<McpClient> Start(Scratch s, params string[] more)
     {
-        var server = Path.Combine(AppContext.BaseDirectory, "Textree.Mcp.dll");
+        var server = Path.Combine(AppContext.BaseDirectory, "Textree.Mcp.Server.dll");
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = "textree",
