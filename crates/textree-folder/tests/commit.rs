@@ -535,7 +535,8 @@ fn a_symbolic_link_that_leads_outside_the_folder_is_not_part_of_it() {
 #[cfg(unix)]
 #[test]
 fn a_destination_taken_by_a_link_outside_the_folder_is_refused_when_planned() {
-    use textree_folder::edit::{plan_change, FailureKind};
+    use textree::request::FailureKind;
+    use textree_folder::edit::plan_change;
     let s = Scratch::new();
     s.file("b.md", "# B\n").file("sub/a.md", "# A\n");
     let outside = Scratch::new();

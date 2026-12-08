@@ -10,6 +10,7 @@
 //! estimate that mostly comes out high. What did not fit is never dropped in silence: the answer says how
 //! much is left and how to ask for it.
 
+mod answer;
 mod broken;
 mod find;
 mod page;
@@ -20,6 +21,7 @@ pub mod size;
 mod tree;
 mod words;
 
+pub use answer::{answer, OPS};
 pub use broken::{broken, Broken, BrokenAt, BrokenRequest};
 pub use find::{find, Found, Hit, Query};
 pub use page::{read, OutlineEntry, Page, PageRequest};

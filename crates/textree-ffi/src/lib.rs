@@ -31,9 +31,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use textree::{build_graph, Graph, NodeKind, Op, Policy, ReadPort};
-use textree_folder::edit::{applied_line, apply_outside, plan_changes, Failure, FailureKind};
-use textree_folder::{look, FolderStore};
+use textree::request::{applied_line, Failure, FailureKind};
+use textree::{build_graph, look, Graph, NodeKind, Op, Policy, ReadPort};
+use textree_folder::edit::{apply_outside, plan_changes};
+use textree_folder::FolderStore;
 
 #[derive(Deserialize)]
 struct Request {

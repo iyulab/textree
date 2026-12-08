@@ -1,14 +1,12 @@
-//! Looking things up in a folder ([`textree::look`]), with requests and answers as JSON. Every
+//! Looking things up with requests and answers as JSON. Every
 //! front end goes through [`answer`], so they give the same answer for the same question.
 
-use serde_json::Value;
-use textree::look::{
-    self, BrokenRequest, LookError, PageRequest, Query, RelatedRequest, TreeRequest,
+use super::{
+    self as look, BrokenRequest, LookError, PageRequest, Query, RelatedRequest, TreeRequest,
 };
-use textree::Snapshot;
-
-use crate::edit::{Failure, FailureKind};
-use crate::FolderStore;
+use crate::request::{Failure, FailureKind};
+use crate::{ReadPort, Snapshot};
+use serde_json::Value;
 
 impl From<LookError> for Failure {
     fn from(e: LookError) -> Self {
@@ -30,10 +28,10 @@ type LookUp = Box<dyn Fn(&Snapshot) -> Result<Value, Failure>>;
 /// The look-ups [`answer`] knows.
 pub const OPS: [&str; 6] = ["find", "read", "related", "tree", "broken", "prepare"];
 
-/// Answers one look-up on the folder as it is now.
-pub fn answer(store: &FolderStore, op: &str, args: &Value) -> Result<Value, Failure> {
+/// Answers one look-up on the hierarchy as it is now.
+pub fn answer(store: &dyn ReadPort, op: &str, args: &Value) -> Result<Value, Failure> {
     let args = Args(args);
-    // Requests are read before the folder is: a wrong one costs nothing.
+    // Requests are read before the hierarchy is: a wrong one costs nothing.
     let look: LookUp = match op {
         "find" => {
             let query = Query {

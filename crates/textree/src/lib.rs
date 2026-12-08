@@ -24,6 +24,7 @@ pub mod path;
 mod plan;
 mod port;
 mod read;
+pub mod request;
 mod resolve;
 
 pub use anchors::{anchors_of, file_stem_of, github_slug};

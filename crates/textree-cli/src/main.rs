@@ -22,9 +22,10 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use serde_json::json;
+use textree::look;
 use textree::path::dir_of;
 use textree::{build_graph, Graph};
-use textree_folder::{look, FolderStore};
+use textree_folder::FolderStore;
 
 #[derive(Parser)]
 #[command(
@@ -553,7 +554,7 @@ fn name_of_link(link: &str) -> String {
 
 fn look_up(folder: &str, op: &str, args: serde_json::Value) -> ExitCode {
     let answer = FolderStore::open(folder)
-        .map_err(textree_folder::edit::Failure::usage)
+        .map_err(textree::request::Failure::usage)
         .and_then(|store| look::answer(&store, op, &args));
     match answer {
         Ok(answer) => {

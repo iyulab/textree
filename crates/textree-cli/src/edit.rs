@@ -5,8 +5,9 @@ use std::fs;
 use std::process::ExitCode;
 
 use clap::Args;
+use textree::request::{applied_line, Failure};
 use textree::{ChangeSet, Op, Policy};
-use textree_folder::edit::{applied_line, apply_outside, commit_planned, plan_change, Failure};
+use textree_folder::edit::{apply_outside, commit_planned, plan_change};
 use textree_folder::FolderStore;
 
 #[derive(Args, Debug)]
