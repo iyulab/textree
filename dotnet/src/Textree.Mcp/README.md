@@ -4,7 +4,7 @@ The [Textree](https://www.nuget.org/packages/Textree) tools for an MCP server of
 Markdown documents, and changes them through plans that keep the links between them working.
 
 ```sh
-dotnet add package Textree.Mcp
+dotnet add package Textree.Mcp --prerelease
 ```
 
 <!-- snippet: compile packages="Textree.Mcp" -->

@@ -5,7 +5,7 @@ wiki links, backlinks and tags, and changes the folder without breaking them: a 
 is checked, and it is written whole or not at all. No language model and no network.
 
 ```sh
-dotnet add package Textree
+dotnet add package Textree --prerelease
 ```
 
 <!-- snippet: compile packages="Textree" -->

@@ -7,6 +7,10 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ## [Unreleased]
 
+## [0.1.0-preview.1] - 2026-12-17
+
+The first release: the .NET packages, as a preview. *Changed* and *Fixed* are for those who used an earlier checkout.
+
 ### Added
 
 - Looking things up, for a reader with little room (`textree::look`; `textree find`, `read`, `related`,
@@ -23,7 +27,7 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   - `prepare` tells what is already there about a new text: paragraphs that are in the folder and where, paragraphs
     that are nearly there and the words that differ (one differing word is never called the same), sections
     and folders it is close to, documents it names, and tags in use that fit.
-- The .NET packages `Textree` and `Textree.Ingest` can be packed. `Textree` carries the native library for
+- The .NET packages `Textree`, `Textree.Ingest` and `Textree.Mcp`. `Textree` carries the native library for
   Windows, macOS and Linux (glibc 2.28 or later, and musl), each on x64 and arm64, and is not packed without all
   eight. `dotnet/scripts/build-native.sh <rid>` builds one of them; it replaces `build-linux-native.sh`.
 - Documents can come from a store of one's own instead of a folder. `StoredHierarchy` takes them with the versions that
@@ -34,9 +38,10 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   `KnowledgeStoreCheck` tests an implementation. `Folder` and `StoredTree` share the base `DocumentTree`.
   `MemoryKnowledgeStore` is a store in memory.
   `Ingester` takes any `DocumentTree`.
-- `Textree.Mcp` is now a library that adds the tools to an MCP server of your own (`WithTextreeTools`): the host gives the
-  documents for every call, can add arguments of its own to every tool, and can keep plans elsewhere. The stdio server
-  over a folder is `Textree.Mcp.Server`; start that project, or `Textree.Mcp.Server.dll`, where `Textree.Mcp` was started.
+- `Textree.Mcp`: a library that adds the tools to an MCP server of your own (`WithTextreeTools`): the host gives the
+  documents for every call, can add arguments of its own to every tool, and can keep plans elsewhere. `apply_plan` is
+  the only tool that writes; every tool carries its safety hints, and refusals are tool errors with the engine's text.
+  `Textree.Mcp.Server` is a stdio server over one folder (`--root <folder>`), run from the sources.
 - `append` adds text at the end of a document after a blank line; nothing already in it changes.
   `edit_section` replaces the body of one section — the text under a heading, up to the next
   heading of the same or a higher level — and keeps the heading line and everything outside the
@@ -82,6 +87,63 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   the same. `ingest` (plans where new text goes) is listed only when a language model is given with
   `--llm-endpoint` and `--llm-model`, with the key, if any, in `TEXTREE_LLM_KEY`; it is the one tool that reaches outside.
 - `skills/textree/SKILL.md`: an Agent Skill that tells an agent how to look things up, file new text and tidy a folder with the MCP server.
+- `Textree` for .NET (`dotnet/src/Textree`): a `Folder` over the C interface — graph, check, tree,
+  read a document, plan an operation, apply a plan. The native library is built with cargo.
+- `textree-ffi`: a C interface over a folder — `textree_call(request_json)` returns response JSON,
+  freed with `textree_free`. Operations: `graph`, `check`, `tree`, `read_document`, `plan` and
+  `apply` (which writes a plan only if it is exactly what its operations give now). Errors carry
+  the text the command line prints for the same input. It is the native part of language
+  bindings and adds no rules of its own.
+- Two operations that put text in: `Op::Add { path, content }` creates a document (never over an
+  existing one; a name that would take over another document's name links rewrites those links to
+  a path), and `Op::Replace { path, content }` replaces the whole text of one (its old text is the
+  declared removal; links from other documents keep working, and a replacement that drops a
+  heading another document links to is refused). A text that does not end with a line break gets
+  one. On the command line: `textree add <folder> <path> <file>` and
+  `textree replace <folder> <path> <file>` (`-` reads standard input).
+- Scope and planned contracts (design stage).
+- `textree` crate: reads Markdown documents (links, wiki links, tags, headings, with byte ranges; code is
+  never read) and derives a relation graph — resolved links, backlinks, tags, broken links and orphans.
+  A wiki link with a bare name that several documents carry goes to the nearest one: the same folder, then
+  the deeper shared ancestor folder, then the shorter path, then alphabetical order. Output is
+  deterministic.
+- `textree-folder` crate: a read port over a folder on disk.
+- A command line tool (not published) to look at the result: `textree graph <folder> [--json]` and
+  `textree check <folder>`, which lists broken links as `path:line` and exits with 1 when there are any.
+- A small corpus with a golden relation graph under `tests/data/corpus`.
+- Change sets: moving, renaming and deleting a document, an asset or a folder is planned as a
+  checked change set (moves, rewritten documents, deletions, folders left empty). Every link that
+  resolved still resolves to the same document; only links whose meaning would change are
+  rewritten, and nothing else in a document changes by a byte. A folder that is renamed takes its
+  folder document (`name/name.md`) along; relative links that leave the root keep pointing at the
+  same place; links that were already broken are left as they were.
+- A change is refused when its destination has a hidden (dot-prefixed) piece, since hidden names
+  are never read, or goes through a symbolic link, which could lead out of the folder. A change
+  that the folder does not match once it is written is undone.
+- A write port (`WritePort`) and a folder implementation: a change set is committed whole or not
+  at all, refused when what it was planned against has changed, and undone when a step fails.
+- Read results keep the byte span of every link destination, wiki link name and reference
+  definition; `graph --json` lists the definitions of each document (`definitions`).
+- Command line: `textree move`, `textree delete` (plans by default, `--apply` writes,
+  `--plan <file>` saves) and `textree apply`.
+- Splitting and merging: `textree split <folder> <doc> [--level N]` turns a document into a folder
+  document plus one new document per section (`--level` defaults to 2), and
+  `textree merge <folder> <into> <from>...` appends documents to another one as sections, with their
+  headings one level deeper. Both are planned like any change set (`--apply`, `--plan`, the budget
+  options) and committed whole or not at all. Links keep their meaning: a link to a section follows
+  the section, a link to a document that was merged goes to the section it became, a name that
+  would now mean another document is written as a path, and links that were broken stay as they
+  were. Same-document anchors that now cross documents become links. Nothing but links and the
+  declared structure (the list of sections, a section title, a heading's level) changes; refused
+  when text would be lost or changed (front matter of a merged document, a footnote that crosses
+  sections, reference definitions that disagree, a heading that would pass level 6, a name that is
+  already taken).
+- Heading anchors follow the rule of the common slug algorithm (github-slugger 2.x: lower case, keep
+  letters, marks, numbers, `_`, `-` and spaces, spaces become `-`, repeated anchors get `-1`, `-2`).
+  A link fragment names a heading by its anchor or by its text; a heading that reads the same as
+  another is named by its anchor.
+- The reader exposes headings with their level, footnotes and links to a heading of the same
+  document.
 
 ### Changed
 
@@ -138,70 +200,3 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   such as a backtick, `<`, `&` and `'`, went out as a six-character escape (`\uXXXX`), so a document in a
   non-Latin script came back two to three times its length. Characters
   outside the basic plane, such as emoji, are still escaped.
-
-### Added
-
-- `Textree` for .NET (`dotnet/src/Textree`): a `Folder` over the C interface — graph, check, tree,
-  read a document, plan an operation, apply a plan. The native library is built with cargo.
-- `Textree.Mcp` (`dotnet/src/Textree.Mcp`): an MCP server over stdio for one folder
-  (`--root <folder>`). Eleven tools: `tree`, `read_document`, `graph` and `check` read;
-  `move`, `delete`, `split`, `merge`, `add_document` and `replace_document` return a plan and write
-  nothing; `apply_plan` is the only tool that writes. Every tool carries its safety hints. Results
-  are the engine's JSON (as structured content, and as text); refusals and bad arguments are tool
-  errors whose text is what the command line prints. The server reads no configuration from the
-  environment, uses no network, and writes nothing to standard output but MCP messages.
-- `textree-ffi`: a C interface over a folder — `textree_call(request_json)` returns response JSON,
-  freed with `textree_free`. Operations: `graph`, `check`, `tree`, `read_document`, `plan` and
-  `apply` (which writes a plan only if it is exactly what its operations give now). Errors carry
-  the text the command line prints for the same input. It is the native part of language
-  bindings and adds no rules of its own.
-- Two operations that put text in: `Op::Add { path, content }` creates a document (never over an
-  existing one; a name that would take over another document's name links rewrites those links to
-  a path), and `Op::Replace { path, content }` replaces the whole text of one (its old text is the
-  declared removal; links from other documents keep working, and a replacement that drops a
-  heading another document links to is refused). A text that does not end with a line break gets
-  one. On the command line: `textree add <folder> <path> <file>` and
-  `textree replace <folder> <path> <file>` (`-` reads standard input).
-- Scope and planned contracts (design stage).
-- `textree` crate: reads Markdown documents (links, wiki links, tags, headings, with byte ranges; code is
-  never read) and derives a relation graph — resolved links, backlinks, tags, broken links and orphans.
-  A wiki link with a bare name that several documents carry goes to the nearest one: the same folder, then
-  the deeper shared ancestor folder, then the shorter path, then alphabetical order. Output is
-  deterministic.
-- `textree-folder` crate: a read port over a folder on disk.
-- A command line tool (not published) to look at the result: `textree graph <folder> [--json]` and
-  `textree check <folder>`, which lists broken links as `path:line` and exits with 1 when there are any.
-- A small corpus with a golden relation graph under `tests/data/corpus`.
-- Change sets: moving, renaming and deleting a document, an asset or a folder is planned as a
-  checked change set (moves, rewritten documents, deletions, folders left empty). Every link that
-  resolved still resolves to the same document; only links whose meaning would change are
-  rewritten, and nothing else in a document changes by a byte. A folder that is renamed takes its
-  folder document (`name/name.md`) along; relative links that leave the root keep pointing at the
-  same place; links that were already broken are left as they were.
-- A change is refused when its destination has a hidden (dot-prefixed) piece, since hidden names
-  are never read, or goes through a symbolic link, which could lead out of the folder. A change
-  that the folder does not match once it is written is undone.
-- A write port (`WritePort`) and a folder implementation: a change set is committed whole or not
-  at all, refused when what it was planned against has changed, and undone when a step fails.
-- Read results keep the byte span of every link destination, wiki link name and reference
-  definition; `graph --json` lists the definitions of each document (`definitions`).
-- Command line: `textree move`, `textree delete` (plans by default, `--apply` writes,
-  `--plan <file>` saves) and `textree apply`.
-- Splitting and merging: `textree split <folder> <doc> [--level N]` turns a document into a folder
-  document plus one new document per section (`--level` defaults to 2), and
-  `textree merge <folder> <into> <from>...` appends documents to another one as sections, with their
-  headings one level deeper. Both are planned like any change set (`--apply`, `--plan`, the budget
-  options) and committed whole or not at all. Links keep their meaning: a link to a section follows
-  the section, a link to a document that was merged goes to the section it became, a name that
-  would now mean another document is written as a path, and links that were broken stay as they
-  were. Same-document anchors that now cross documents become links. Nothing but links and the
-  declared structure (the list of sections, a section title, a heading's level) changes; refused
-  when text would be lost or changed (front matter of a merged document, a footnote that crosses
-  sections, reference definitions that disagree, a heading that would pass level 6, a name that is
-  already taken).
-- Heading anchors follow the rule of the common slug algorithm (github-slugger 2.x: lower case, keep
-  letters, marks, numbers, `_`, `-` and spaces, spaces become `-`, repeated anchors get `-1`, `-2`).
-  A link fragment names a heading by its anchor or by its text; a heading that reads the same as
-  another is named by its anchor.
-- The reader exposes headings with their level, footnotes and links to a heading of the same
-  document.

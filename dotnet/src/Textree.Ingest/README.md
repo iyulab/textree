@@ -6,7 +6,7 @@ supply (`IChatClient`), picks a place for each piece of the text, and returns a 
 whether to apply the plan.
 
 ```sh
-dotnet add package Textree.Ingest
+dotnet add package Textree.Ingest --prerelease
 ```
 
 ```csharp

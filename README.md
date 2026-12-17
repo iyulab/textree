@@ -11,8 +11,8 @@ storage behind that may be a folder on disk, a network share or a database.
 > **Status: early.** Reading Markdown, the relation graph, looking things up, and moving, renaming, deleting, splitting,
 > merging, adding, appending and replacing documents or sections with links kept intact work and can be
 > tried from a checkout (below), on the command line or as an MCP server; so does ingest — placing new text
-> with a language model — through the MCP server. Nothing is released yet. Reorganizing by thresholds is
-> the plan, not a published API.
+> with a language model — through the MCP server. The .NET packages are released as previews, and their API may still
+> change; the Rust crate and the npm package are not released. Reorganizing by thresholds is the plan.
 
 ## Try it
 
@@ -121,15 +121,15 @@ in a container), then `dotnet publish dotnet/src/Textree.Mcp.Server -p:TextreeNa
 Embeddings and stored indexes, a language model of its own, rendering, storage, and ontologies (typed relations) — Textree's relations are links,
 backlinks and tags.
 
-## Planned packages
+## Packages
 
-| Package | Contents |
-|---|---|
-| Rust crate `textree` | The engine |
-| NuGet `Textree` | .NET binding of the engine (over a C interface, `textree-ffi`) |
-| NuGet `Textree.Mcp` | The tools, for an MCP server of your own |
-| npm `@iyulab/textree` | WebAssembly build of the engine |
-| NuGet `Textree.Ingest` | The ingest harness |
+| Package | Contents | |
+|---|---|---|
+| Rust crate `textree` | The engine | planned |
+| NuGet `Textree` | .NET binding of the engine (over a C interface, `textree-ffi`) | preview |
+| NuGet `Textree.Mcp` | The tools, for an MCP server of your own | preview |
+| npm `@iyulab/textree` | WebAssembly build of the engine | planned |
+| NuGet `Textree.Ingest` | The ingest harness | preview |
 
 ## License
 
