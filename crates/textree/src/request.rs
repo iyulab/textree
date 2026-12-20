@@ -5,8 +5,8 @@
 use serde_json::Value;
 
 use crate::{
-    plan_many, recheck, validate_paths, ChangeSet, CommitError, Graph, Op, Plan, PlanError, Policy,
-    RecheckError, Snapshot,
+    plan_many, recheck, validate_paths, ChangeSet, CommitError, Followed, Graph, Op, Place, Plan,
+    PlanError, Policy, RecheckError, Snapshot,
 };
 
 /// What kind of failure.
@@ -51,6 +51,18 @@ impl Failure {
     }
 }
 
+impl From<PlanError> for Failure {
+    fn from(e: PlanError) -> Self {
+        match e {
+            PlanError::Usage(message) => Failure::usage(message),
+            PlanError::Refused(violations) => Failure {
+                kind: FailureKind::Refused,
+                lines: violations.iter().map(ToString::to_string).collect(),
+            },
+        }
+    }
+}
+
 impl From<CommitError> for Failure {
     fn from(e: CommitError) -> Self {
         match e {
@@ -86,13 +98,7 @@ impl From<CommitError> for Failure {
 
 /// Plans several operations as one change ([`plan_many`]).
 pub fn plan(snapshot: &Snapshot, ops: &[Op], policy: &Policy) -> Result<Plan, Failure> {
-    plan_many(snapshot, ops, policy).map_err(|e| match e {
-        PlanError::Usage(message) => Failure::usage(message),
-        PlanError::Refused(violations) => Failure {
-            kind: FailureKind::Refused,
-            lines: violations.iter().map(ToString::to_string).collect(),
-        },
-    })
+    plan_many(snapshot, ops, policy).map_err(Failure::from)
 }
 
 /// Reads a plan that came from outside (a saved file, an agent): well formed, with every path
@@ -127,6 +133,19 @@ pub fn check_received(
         return Err(refused(RecheckError::NotMatching));
     }
     Ok(planned)
+}
+
+/// Where links from outside the hierarchy have to point once a received plan is written
+/// ([`crate::follow`]). The plan is checked as it is when it is applied.
+pub fn follow(
+    snapshot: &Snapshot,
+    received: &Value,
+    links: &[Place],
+    what: &str,
+) -> Result<Vec<Followed>, Failure> {
+    let changes = received_plan(received, what)?;
+    let planned = check_received(snapshot, &changes, received, &[])?;
+    crate::follow(snapshot, &planned, links).map_err(Failure::from)
 }
 
 /// Whether two graphs have the same links, resolved the same way.

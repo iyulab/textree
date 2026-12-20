@@ -94,6 +94,23 @@ public sealed class StoredTreeTests
     }
 
     [Fact]
+    public async Task Tells_where_links_from_outside_have_to_point()
+    {
+        var store = new MemoryKnowledgeStore("split").Write("b.md", "# B\n\n## Two\n\ny\n").Write("c.md", "# C\n");
+        var tree = await StoredTree.ReadAsync(store, Ct);
+        var plan = tree.Plan(new JsonObject { ["op"] = "split", ["path"] = "b.md", ["level"] = 2 }).Value!;
+        JsonArray Links() => new(new JsonObject { ["path"] = "b.md", ["heading"] = "two" }, new JsonObject { ["path"] = "c.md" });
+        var followed = tree.Follow(plan, Links());
+        Assert.True(followed.Ok, followed.Error?.Message);
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""{"links":[{"link":{"path":"b.md","heading":"two"},"fate":"moved","to":{"path":"b/two.md","heading":"two"}},{"link":{"path":"c.md"},"fate":"same","to":{"path":"c.md"}}]}"""),
+            followed.Value), followed.Value!.ToJsonString());
+        // Asked too late, the plan is no longer one for these documents.
+        Assert.True((await tree.ApplyAsync(plan, Ct)).Ok);
+        Assert.Equal("stale", (await StoredTree.ReadAsync(store, Ct)).Follow(plan, Links()).Error!.Kind);
+    }
+
+    [Fact]
     public async Task A_document_that_changes_while_the_store_is_read_is_read_again()
     {
         var store = new Wrapped(Store());

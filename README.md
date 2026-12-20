@@ -77,6 +77,9 @@ Finding goes by words, not by meaning, and keeps no index.
 change to one is refused when it is planned and again when it is applied; links in them still follow what moves elsewhere.
 An MCP host sets this for its agents, who have no argument to take it off.
 
+**Links from outside** are not the engine's to change, so it says what to change them to: `textree follow` (`DocumentTree.Follow`)
+takes a plan and what the links name, and gives for each the new path and heading, or that it is gone.
+
 Every tool declares its MCP safety hints. Results are the engine's JSON. The server writes only inside
 `--root`; its only network use is the language model given with `--llm-endpoint`, and the only setting it reads
 from the environment is that model's key.

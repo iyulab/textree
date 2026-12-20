@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::Args;
 use textree::request::{applied_line, Failure};
-use textree::{ChangeSet, Op, Policy};
+use textree::{ChangeSet, Fate, Op, Place, Policy, Snapshot};
 use textree_folder::edit::{apply_outside, commit_planned, plan_change};
 use textree_folder::FolderStore;
 
@@ -92,18 +92,61 @@ pub fn run(folder: &str, op: Op, break_links: bool, opts: &Options) -> ExitCode 
     ExitCode::SUCCESS
 }
 
+/// The folder and a plan saved for it.
+fn saved(folder: &str, plan_file: &str) -> Result<(FolderStore, serde_json::Value), ExitCode> {
+    let store = FolderStore::open(folder).map_err(usage)?;
+    let text = fs::read_to_string(plan_file).map_err(|e| usage(format!("{plan_file}: {e}")))?;
+    let received =
+        serde_json::from_str(&text).map_err(|e| usage(format!("{plan_file}: not a plan: {e}")))?;
+    Ok((store, received))
+}
+
+pub fn follow(folder: &str, plan_file: &str, links: &[String]) -> ExitCode {
+    let (store, received) = match saved(folder, plan_file) {
+        Ok(both) => both,
+        Err(code) => return code,
+    };
+    let links: Vec<Place> = links
+        .iter()
+        .map(|link| match link.split_once('#') {
+            Some((path, heading)) => Place {
+                path: path.to_string(),
+                heading: Some(heading.to_string()),
+            },
+            None => Place {
+                path: link.clone(),
+                heading: None,
+            },
+        })
+        .collect();
+    let what = format!("{plan_file}: not a plan");
+    let followed = match textree::request::follow(&Snapshot::read(&store), &received, &links, &what)
+    {
+        Ok(followed) => followed,
+        Err(f) => return fail(f),
+    };
+    let shown = |p: &Place| match &p.heading {
+        Some(heading) => format!("{}#{heading}", p.path),
+        None => p.path.clone(),
+    };
+    for f in &followed {
+        let link = shown(&f.link);
+        let to = f.to.as_ref().map(shown).unwrap_or_default();
+        match f.fate {
+            Fate::Same => println!("same     {link}"),
+            Fate::Moved => println!("moved    {link} -> {to}"),
+            Fate::HeadingGone => println!("lost     {link} -> {to} (the heading is gone)"),
+            Fate::Gone => println!("gone     {link}"),
+            Fate::Unknown => println!("unknown  {link}"),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 pub fn apply_saved(folder: &str, plan_file: &str, keep: &[String]) -> ExitCode {
-    let store = match FolderStore::open(folder) {
-        Ok(store) => store,
-        Err(message) => return usage(message),
-    };
-    let text = match fs::read_to_string(plan_file) {
-        Ok(text) => text,
-        Err(e) => return usage(format!("{plan_file}: {e}")),
-    };
-    let received: serde_json::Value = match serde_json::from_str(&text) {
-        Ok(v) => v,
-        Err(e) => return usage(format!("{plan_file}: not a plan: {e}")),
+    let (store, received) = match saved(folder, plan_file) {
+        Ok(both) => both,
+        Err(code) => return code,
     };
     match apply_outside(&store, &received, keep, &format!("{plan_file}: not a plan")) {
         Ok(planned) => {

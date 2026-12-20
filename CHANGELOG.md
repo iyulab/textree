@@ -19,6 +19,9 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   merge or delete one, or something in one, or put something new in one, is refused as `[keep]`, both when it is planned
   and when the plan is applied. Links in them still follow what other changes move. The MCP tools have no argument for
   it: a host sets it on the documents it opens.
+- `follow` (`textree follow`; `DocumentTree.Follow`; `follow` in the C interface) tells where links from outside the
+  hierarchy have to point once a plan is written: the same place, another path or heading, the document without the heading,
+  or nowhere. Links to a section follow it through a split or a merge, as links inside the hierarchy do.
 
 ### Changed
 

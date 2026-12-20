@@ -391,3 +391,24 @@ fn what_is_kept_is_left_alone_when_planning_and_when_applying() {
         assert_eq!(call("apply", other)["ok"], true);
     }
 }
+
+#[test]
+fn links_from_outside_are_followed_through_a_plan() {
+    let s = folder();
+    let merge = json!({"op": "merge", "into": "index.md", "from": ["notes/trip.md"]});
+    let links = json!([{"path": "notes/trip.md", "heading": "day-1"}, {"path": "no.md"}]);
+    let wanted = json!({"links": [
+        {"link": {"path": "notes/trip.md", "heading": "day-1"}, "fate": "moved",
+         "to": {"path": "index.md", "heading": "day-1"}},
+        {"link": {"path": "no.md"}, "fate": "unknown"},
+    ]});
+    let plan = s.call("plan", json!({"operation": merge}))["result"].clone();
+    let followed = s.call("follow", json!({"plan": plan, "links": links}));
+    assert_eq!(followed["result"], wanted, "{followed}");
+    let mut edited = plan.clone();
+    edited["writes"][0]["content"] = json!("gone");
+    let refused = s.call("follow", json!({"plan": edited, "links": links}));
+    assert_eq!(refused["error"]["kind"], "refused");
+    let wrong = s.call("follow", json!({"plan": plan, "links": [{"anchor": "x"}]}));
+    assert_eq!(wrong["error"]["kind"], "usage");
+}

@@ -42,6 +42,9 @@ Documents do not have to be files. Implement `IKnowledgeStore` over your databas
 into a `StoredTree`, which answers and plans as `Folder` does. Applying a plan hands your store one `StoreChanges` to
 commit in one transaction, or to turn down when something changed.
 
+Links to these documents that are kept elsewhere are yours to change: `Follow(plan, links)` says where each has to point
+once the plan is written, also when a document is split or merged.
+
 <!-- snippet: compile packages="Textree" -->
 ```csharp
 using System.Text.Json.Nodes;

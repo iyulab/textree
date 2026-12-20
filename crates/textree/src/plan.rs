@@ -23,6 +23,7 @@ use crate::port::{Issue, Listing, Node, NodeKind, ReadPort};
 use crate::read::{read_document, RawLink, Reading, Syntax};
 use crate::resolve::{Index, Resolution};
 
+pub(crate) mod follow;
 mod keep;
 pub(crate) mod restructure;
 

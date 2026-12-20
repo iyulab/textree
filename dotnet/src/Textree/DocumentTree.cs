@@ -112,6 +112,18 @@ public abstract class DocumentTree
         Call("plan", new JsonObject { ["operation"] = operation.DeepClone(), ["policy"] = WithKeep(policy) });
 
     /// <summary>
+    /// Where links from outside these documents — kept in another place, or published — have to point once a plan is
+    /// written: <c>{"links": [{"link", "fate", "to"}]}</c> in the order given, where <c>fate</c> is <c>same</c>,
+    /// <c>moved</c>, <c>heading_gone</c>, <c>gone</c> or <c>unknown</c> (it named nothing before either). Ask before the plan is
+    /// applied. Writes nothing.
+    /// </summary>
+    /// <param name="plan">A plan made for the documents as they are.</param>
+    /// <param name="links">What the links name: <c>{"path": "a.md", "heading": "day-1"}</c>; <c>heading</c> is the heading's text
+    /// or its anchor and may be left out.</param>
+    public EngineResult Follow(JsonNode plan, JsonArray links) =>
+        Call("follow", new JsonObject { ["plan"] = plan.DeepClone(), ["links"] = links.DeepClone() });
+
+    /// <summary>
     /// Writes a plan, only if nothing it read has changed and it is exactly what its operations
     /// give on the documents now.
     /// </summary>

@@ -303,3 +303,25 @@ fn a_saved_plan_is_held_to_what_is_kept_when_it_is_applied() {
     let _ = fs::remove_file(&file);
     assert_eq!(code, 0, "{err}");
 }
+
+#[test]
+fn links_from_outside_are_followed_through_a_saved_plan() {
+    let s = folder();
+    let root = s.0.to_str().unwrap();
+    let (file, _) = saved_move(&s, &[]);
+    let saved = file.to_str().unwrap();
+    let (code, out, err) = textree(&[
+        "follow",
+        root,
+        saved,
+        "notes/trip.md#trip",
+        "plan.md",
+        "no.md",
+    ]);
+    let _ = fs::remove_file(&file);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        out,
+        "moved    notes/trip.md#trip -> archive/trip.md#trip\nsame     plan.md\nunknown  no.md\n"
+    );
+}

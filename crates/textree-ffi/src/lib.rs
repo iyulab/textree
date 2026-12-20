@@ -27,6 +27,7 @@
 //! | `read_document` | `path` | `{path, text, headings, tags, links, backlinks}` |
 //! | `documents` | — | `{documents: [{path, text, headings}], unreadable: [{path, message}]}` — every readable document in one call |
 //! | `plan` | `operation` (or `operations`, several written-text operations as one plan), `policy?` | the plan (a change set, format 2) |
+//! | `follow` | `plan`, `links` (`[{path, heading?}]`) | `{links: [{link, fate, to?}]}` — where links from outside the documents have to point once the plan is written; `fate` is `same`, `moved`, `heading_gone`, `gone` or `unknown` |
 //! | `apply` | `plan`, `keep?` | `{applied}` — the plan is written only if it is exactly what its operations give now; `keep` is what to leave as it is, as in `policy` — a plan does not carry it |
 //!
 //! `apply` on a `snapshot` runs the same checks and writes nothing: its result also has `changes`
@@ -40,7 +41,8 @@ use serde_json::{json, Value};
 use textree::request::{applied_line, Failure, FailureKind};
 use textree::request::{check_received, received_plan};
 use textree::{
-    build_graph, look, Graph, NodeKind, Op, Plan, Policy, ReadPort, Snapshot, StoredHierarchy,
+    build_graph, look, Graph, NodeKind, Op, Place as Link, Plan, Policy, ReadPort, Snapshot,
+    StoredHierarchy,
 };
 use textree_folder::edit::{apply_outside, plan_changes};
 use textree_folder::FolderStore;
@@ -158,6 +160,15 @@ fn handle(request: &str) -> Result<Value, Failure> {
                 Some(_) => field(args, "keep")?,
             };
             place.apply(received, &keep)
+        }
+        "follow" => {
+            let received = args
+                .get("plan")
+                .ok_or_else(|| Failure::usage("missing argument: plan"))?;
+            let links: Vec<Link> = field(args, "links")?;
+            let followed =
+                textree::request::follow(&Snapshot::read(store), received, &links, "plan")?;
+            Ok(json!({"links": to_value(&followed)?}))
         }
         op if look::OPS.contains(&op) => look::answer(store, op, args),
         other => Err(Failure::usage(format!("unknown op: {other}"))),

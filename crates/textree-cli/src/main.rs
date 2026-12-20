@@ -262,6 +262,16 @@ enum Command {
         #[command(flatten)]
         opts: edit::Options,
     },
+    /// Tell where links from outside the folder have to point once a saved plan is applied
+    Follow {
+        /// The folder the plan was made for
+        folder: String,
+        /// The saved plan
+        plan: String,
+        /// What the links name: `path` or `path#heading`
+        #[arg(required = true)]
+        links: Vec<String>,
+    },
     /// Apply a plan saved with --plan; refuses when the folder changed since
     Apply {
         /// The folder the plan was made for
@@ -466,6 +476,11 @@ fn main() -> ExitCode {
             ),
             Err(code) => code,
         },
+        Command::Follow {
+            folder,
+            plan,
+            links,
+        } => edit::follow(&folder, &plan, &links),
         Command::Apply { folder, plan, keep } => edit::apply_saved(&folder, &plan, &keep),
     }
 }
