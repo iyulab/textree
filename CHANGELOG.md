@@ -7,6 +7,14 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ## [Unreleased]
 
+### Added
+
+- `review` (`textree::look::review`; `textree review`; `DocumentTree.Review` and the MCP tool `review`; `review` in the C
+  interface) tells where a hierarchy may want tidying: folders by how much is directly in them, folders by how deep their
+  documents are, documents by length, and paragraphs that several documents have word for word, each largest first.
+  Limits come from the caller and leave out what is not above them; there are no built-in ones. A text in many documents
+  is one entry. The same thing said in other words is not found, and cohesion is not measured.
+
 ## [0.1.0-preview.1] - 2026-12-17
 
 The first release: the .NET packages, as a preview. *Changed* and *Fixed* are for those who used an earlier checkout.

@@ -1,8 +1,8 @@
 //! Looking things up: what is found, what fits, and what is said about the rest.
 
 use textree::look::{
-    broken, find, prepare, read, related, size, tree, BrokenRequest, LookError, PageRequest, Query,
-    RelatedRequest, Standing, TreeNode, TreeRequest, MIN_TOKENS,
+    broken, find, prepare, read, related, review, size, tree, BrokenRequest, LookError,
+    PageRequest, Query, RelatedRequest, ReviewRequest, Standing, TreeNode, TreeRequest, MIN_TOKENS,
 };
 use textree::{MemoryStore, NodeKind, Snapshot};
 use unicode_normalization::UnicodeNormalization;
@@ -202,6 +202,8 @@ fn every_answer_fits_its_room() {
         let text = "The pump in bed 4 was checked.\n\nMore about the pump.\n\n새 글이다.";
         let m = prepare(&s, text, max_tokens).unwrap();
         assert!(json_tokens(&m) <= max_tokens);
+        let w = review(&s, &measured(max_tokens)).unwrap();
+        assert!(json_tokens(&w) <= max_tokens);
     }
     let small = Query {
         max_tokens: MIN_TOKENS - 1,
@@ -594,4 +596,163 @@ fn broken_links_come_in_parts_with_what_cannot_be_read() {
         ..Default::default()
     };
     assert_eq!(broken(&s, &one).unwrap().broken[0].link, "[[lost]]");
+}
+
+fn measured(max_tokens: usize) -> ReviewRequest {
+    ReviewRequest {
+        max_tokens,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_review_gives_each_measure_largest_first() {
+    let s = garden();
+    let r = review(&s, &measured(2000)).unwrap();
+    let wide: Vec<(&str, usize)> = r
+        .wide
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|w| (w.path.as_str(), w.children))
+        .collect();
+    // The folder's own document is the folder itself, not one of its children.
+    assert_eq!(wide, [("", 3), ("garden", 2), ("kitchen", 1)]);
+    let deep = r.deep.unwrap();
+    assert_eq!((deep[0].path.as_str(), deep[0].depth), ("garden", 2));
+    assert_eq!(deep[0].documents, 3);
+    assert_eq!((deep[2].path.as_str(), deep[2].depth), ("", 1));
+    let long = r.long.unwrap();
+    assert_eq!(long[0].path, "garden/watering.md");
+    assert_eq!(long[0].sections, 3);
+    assert_eq!(long.len(), 5);
+    assert_eq!(r.repeated.unwrap(), []);
+    assert_eq!(r.left, None);
+}
+
+#[test]
+fn only_what_is_above_a_given_value_is_listed() {
+    let s = garden();
+    let r = review(
+        &s,
+        &ReviewRequest {
+            over_children: Some(2),
+            over_depth: Some(2),
+            over_chars: Some(1_000_000),
+            ..measured(2000)
+        },
+    )
+    .unwrap();
+    assert_eq!(r.wide.unwrap().len(), 1);
+    assert_eq!(r.deep.unwrap(), []);
+    assert_eq!(r.long.unwrap(), []);
+    let r = review(
+        &s,
+        &ReviewRequest {
+            path: Some("kitchen".into()),
+            ..measured(2000)
+        },
+    )
+    .unwrap();
+    assert_eq!(r.wide.unwrap()[0].path, "kitchen");
+    assert_eq!(r.long.unwrap().len(), 1);
+}
+
+#[test]
+fn repeated_text_is_grouped_by_the_documents_that_have_it() {
+    let pump = "Oil the pump\nin spring."; // 23 characters
+    let winter = "The valve sticks in winter."; // 27 characters
+    let mut store = MemoryStore::new()
+        // The same front matter and the same heading are not the same text.
+        .with_file("a.md", format!("---\ntags: [x]\n---\n# Notes\n\n{pump}\n\n{winter}\n"))
+        .with_file(
+            "b.md",
+            format!("\u{feff}---\ntags: [x]\n---\n# Notes\n\nOnly here.\n\nOil  the pump in spring.\n\n{winter}\n\n{winter}\n"),
+        )
+        .with_file("sub/c.md", "# C\n\nOnly there.\n");
+    let r = review(&Snapshot::read(&store), &measured(2000)).unwrap();
+    let repeated = r.repeated.unwrap();
+    assert_eq!(repeated.len(), 1);
+    assert_eq!(repeated[0].documents, ["a.md", "b.md"]);
+    assert_eq!((repeated[0].paragraphs, repeated[0].chars), (2, 50));
+    assert_eq!((repeated[0].line, repeated[0].more), (6, None));
+
+    // A text in very many documents is one entry that names some of them.
+    for i in 0..60 {
+        store = store.with_file(&format!("sub/n{i:02}.md"), "Kept by the garden group.\n");
+    }
+    let s = Snapshot::read(&store);
+    let r = review(
+        &s,
+        &ReviewRequest {
+            path: Some("sub".into()),
+            ..measured(2000)
+        },
+    )
+    .unwrap();
+    let repeated = r.repeated.unwrap();
+    assert_eq!(repeated.len(), 1);
+    assert_eq!(
+        (repeated[0].documents.len(), repeated[0].more),
+        (5, Some(55))
+    );
+    assert_eq!(repeated[0].chars, 25 * 59);
+    let above = ReviewRequest {
+        over_repeated: Some(50),
+        ..measured(2000)
+    };
+    assert_eq!(review(&s, &above).unwrap().repeated.unwrap().len(), 1);
+}
+
+#[test]
+fn a_measure_can_be_read_to_its_end() {
+    let s = large();
+    let first = review(&s, &measured(1000)).unwrap();
+    let shown = first.long.unwrap();
+    assert!(!shown.is_empty());
+    let left = first.left.unwrap().long;
+    assert_eq!(shown.len() + left, 360);
+    let mut request = ReviewRequest {
+        measure: Some("long".into()),
+        ..measured(1000)
+    };
+    let mut all = Vec::new();
+    loop {
+        let part = review(&s, &request).unwrap();
+        assert!(json_tokens(&part) <= 1000);
+        assert_eq!(part.wide, None);
+        all.extend(part.long.unwrap());
+        request.skip = all.len();
+        if part.left.is_none() {
+            break;
+        }
+    }
+    assert_eq!(all.len(), 360);
+    assert_eq!(all[..shown.len()], shown[..]);
+    assert!(all.windows(2).all(|w| w[0].chars >= w[1].chars));
+
+    for wrong in [
+        ReviewRequest {
+            skip: 1,
+            ..measured(1000)
+        },
+        ReviewRequest {
+            measure: Some("loose".into()),
+            ..measured(1000)
+        },
+    ] {
+        assert!(matches!(review(&s, &wrong), Err(LookError::Usage(_))));
+    }
+}
+
+#[test]
+fn a_review_says_how_many_documents_it_could_not_read() {
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file("bad.md", [0xFFu8, 0xFE, 0x00])
+            .with_file("a.md", "# A\n"),
+    );
+    let r = review(&s, &measured(500)).unwrap();
+    assert_eq!((r.unreadable, r.long.unwrap().len()), (1, 1));
+    assert_eq!(r.wide.unwrap()[0].children, 2);
 }

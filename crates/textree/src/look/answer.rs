@@ -2,7 +2,8 @@
 //! front end goes through [`answer`], so they give the same answer for the same question.
 
 use super::{
-    self as look, BrokenRequest, LookError, PageRequest, Query, RelatedRequest, TreeRequest,
+    self as look, BrokenRequest, LookError, PageRequest, Query, RelatedRequest, ReviewRequest,
+    TreeRequest,
 };
 use crate::request::{Failure, FailureKind};
 use crate::{ReadPort, Snapshot};
@@ -26,7 +27,9 @@ impl From<LookError> for Failure {
 type LookUp = Box<dyn Fn(&Snapshot) -> Result<Value, Failure>>;
 
 /// The look-ups [`answer`] knows.
-pub const OPS: [&str; 6] = ["find", "read", "related", "tree", "broken", "prepare"];
+pub const OPS: [&str; 7] = [
+    "find", "read", "related", "tree", "broken", "prepare", "review",
+];
 
 /// Answers one look-up on the hierarchy as it is now.
 pub fn answer(store: &dyn ReadPort, op: &str, args: &Value) -> Result<Value, Failure> {
@@ -83,6 +86,19 @@ pub fn answer(store: &dyn ReadPort, op: &str, args: &Value) -> Result<Value, Fai
             let text = args.required("text")?;
             let max_tokens = args.room()?;
             Box::new(move |s| json(look::prepare(s, &text, max_tokens)?))
+        }
+        "review" => {
+            let request = ReviewRequest {
+                path: args.text("path")?,
+                measure: args.text("measure")?,
+                over_children: args.number("over_children")?,
+                over_depth: args.number("over_depth")?,
+                over_chars: args.number("over_chars")?,
+                over_repeated: args.number("over_repeated")?,
+                skip: args.number("skip")?.unwrap_or(0),
+                max_tokens: args.room()?,
+            };
+            Box::new(move |s| json(look::review(s, &request)?))
         }
         other => return Err(Failure::usage(format!("unknown look-up: {other}"))),
     };

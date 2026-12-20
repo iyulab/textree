@@ -65,6 +65,26 @@ public abstract class DocumentTree
     public EngineResult Prepare(string text, long maxTokens) =>
         Call("prepare", new JsonObject { ["text"] = text, ["max_tokens"] = maxTokens });
 
+    /// <summary>
+    /// What is wide, deep, long or said more than once, largest first, as many as fit. The limits are yours: each leaves
+    /// out what is not above it, and without one everything is listed.
+    /// </summary>
+    /// <param name="maxTokens">Estimated tokens the answer may take.</param>
+    /// <param name="path">Only this folder and what is under it.</param>
+    /// <param name="measure">Only <c>wide</c>, <c>deep</c>, <c>long</c> or <c>repeated</c>.</param>
+    /// <param name="overChildren">Documents and folders directly in a folder.</param>
+    /// <param name="overDepth">Pieces of a document's path.</param>
+    /// <param name="overChars">Characters of a document.</param>
+    /// <param name="overRepeated">Characters that are there again.</param>
+    /// <param name="skip">Leave out this many of the largest; needs <paramref name="measure"/>.</param>
+    public EngineResult Review(long maxTokens, string? path = null, string? measure = null, long? overChildren = null,
+        long? overDepth = null, long? overChars = null, long? overRepeated = null, long? skip = null) =>
+        Call("review", new JsonObject
+        {
+            ["path"] = path, ["measure"] = measure, ["over_children"] = overChildren, ["over_depth"] = overDepth,
+            ["over_chars"] = overChars, ["over_repeated"] = overRepeated, ["skip"] = skip, ["max_tokens"] = maxTokens,
+        });
+
     /// <summary>A document's text, headings, tags, links and the links that come to it.</summary>
     public EngineResult ReadDocument(string path) => Call("read_document", new JsonObject { ["path"] = path });
 

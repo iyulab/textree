@@ -135,6 +135,35 @@ enum Command {
         #[arg(long, default_value_t = 4000, value_name = "N")]
         max_tokens: usize,
     },
+    /// Show what is wide, deep, long or said more than once, largest first (JSON)
+    Review {
+        /// The folder to read
+        folder: String,
+        /// Only this folder, relative to the folder
+        #[arg(long)]
+        path: Option<String>,
+        /// Only one measure: wide, deep, long or repeated
+        #[arg(long)]
+        measure: Option<String>,
+        /// Only folders with more than this many documents and folders directly in them
+        #[arg(long, value_name = "N")]
+        over_children: Option<usize>,
+        /// Only documents whose path has more than this many pieces
+        #[arg(long, value_name = "N")]
+        over_depth: Option<usize>,
+        /// Only documents with more than this many characters
+        #[arg(long, value_name = "N")]
+        over_chars: Option<usize>,
+        /// Only texts of which more than this many characters are there again
+        #[arg(long, value_name = "N")]
+        over_repeated: Option<usize>,
+        /// Leave out this many of the largest (with --measure)
+        #[arg(long)]
+        skip: Option<usize>,
+        /// Estimated tokens the answer may take
+        #[arg(long, default_value_t = 3000, value_name = "N")]
+        max_tokens: usize,
+    },
     /// Move or rename a document, an asset or a folder; shows the plan, writes with --apply
     Move {
         /// The folder to work in
@@ -340,6 +369,25 @@ fn main() -> ExitCode {
             ),
             Err(code) => code,
         },
+        Command::Review {
+            folder,
+            path,
+            measure,
+            over_children,
+            over_depth,
+            over_chars,
+            over_repeated,
+            skip,
+            max_tokens,
+        } => look_up(
+            &folder,
+            "review",
+            json!({
+                "path": path, "measure": measure, "over_children": over_children,
+                "over_depth": over_depth, "over_chars": over_chars, "over_repeated": over_repeated,
+                "skip": skip, "max_tokens": max_tokens,
+            }),
+        ),
         Command::Move {
             folder,
             from,

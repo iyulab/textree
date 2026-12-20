@@ -75,7 +75,7 @@ public sealed class ServerTests
     private static readonly string[] Names =
     [
         "add_document", "apply_plan", "check", "delete", "edit_section", "find", "merge", "move", "plan_changes", "prepare",
-        "read_document", "related", "replace_document", "split", "tree",
+        "read_document", "related", "replace_document", "review", "split", "tree",
     ];
 
     [Theory]
@@ -197,12 +197,26 @@ public sealed class ServerTests
             ("related", new { path = "area-3/note-399.md" }, 3000),
             ("tree", new { }, 3000),
             ("check", new { }, 3000),
+            ("review", new { }, 3000),
             ("prepare", new { text = "Oil the pump.\n\n펌프 기록" }, 4000),
         })
         {
             var text = Text(await Call(client, tool, args));
             Assert.InRange(Estimated(text), 1, room);
         }
+    }
+
+    [Fact]
+    public async Task A_review_takes_its_limits_from_the_caller()
+    {
+        using var s = Folder().File("notes/again.md", "# Again\n\nBack to [[index]].\n");
+        await using var client = await Start(s);
+        var all = JsonNode.Parse(Text(await Call(client, "review")))!;
+        Assert.Equal(["notes/again.md", "notes/trip.md"], all["repeated"]![0]!["documents"]!.AsArray().Select(d => d!.GetValue<string>()));
+        var limited = JsonNode.Parse(Text(await Call(client, "review", new { measure = "wide", over_children = 100 })))!;
+        Assert.Empty(limited["wide"]!.AsArray());
+        Assert.Null(limited["long"]);
+        Assert.True((await Call(client, "review", new { measure = "loose" })).IsError);
     }
 
     [Fact]

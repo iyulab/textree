@@ -105,13 +105,13 @@ const RUNS: usize = 8;
 
 /// A block of text between blank lines; a heading line and a fenced block are blocks of their own.
 /// A line that only draws a rule (`---`) is none.
-struct Block<'a> {
-    text: &'a str,
-    start: usize,
-    heading: bool,
+pub(super) struct Block<'a> {
+    pub text: &'a str,
+    pub start: usize,
+    pub heading: bool,
 }
 
-fn blocks(text: &str) -> Vec<Block<'_>> {
+pub(super) fn blocks(text: &str) -> Vec<Block<'_>> {
     let mut out: Vec<Block> = Vec::new();
     let mut open: Option<usize> = None;
     let mut fenced = false;
@@ -176,7 +176,7 @@ fn heading_text(line: &str) -> Option<&str> {
 }
 
 /// How paragraphs compare: normalization form C, runs of white space made one space.
-fn comparable(text: &str) -> String {
+pub(super) fn comparable(text: &str) -> String {
     nfc(text).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

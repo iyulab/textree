@@ -1,6 +1,7 @@
 //! Looking things up in a hierarchy, for a reader with little room: find the sections that use
 //! some words, read a document a page at a time, see what is related to it, see the hierarchy
-//! with its large parts folded, and see what is already there about a new text.
+//! with its large parts folded, see what is already there about a new text, and see what is
+//! wide, deep, long or said more than once.
 //!
 //! Nothing here uses a model, a network or a stored index: every answer is worked out from the
 //! documents as they are, and the same documents and the same question give the same answer.
@@ -16,6 +17,7 @@ mod find;
 mod page;
 mod prepare;
 mod related;
+mod review;
 pub(crate) mod sections;
 pub mod size;
 mod tree;
@@ -27,6 +29,7 @@ pub use find::{find, Found, Hit, Query};
 pub use page::{read, OutlineEntry, Page, PageRequest};
 pub use prepare::{prepare, Named, Paragraph, Place, Prepared, Similar, Standing, Where};
 pub use related::{related, Reason, Related, RelatedItem, RelatedRequest};
+pub use review::{review, Deep, Left, Long, Repeated, Review, ReviewRequest, Wide, MEASURES};
 pub use tree::{tree, TreeNode, TreeRequest};
 
 /// Why a look-up gave no answer.

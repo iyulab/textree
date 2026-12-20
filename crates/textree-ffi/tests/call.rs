@@ -272,6 +272,7 @@ fn documents_handed_in_answer_as_the_same_folder_does() {
             "prepare",
             json!({"text": "Back to [[index]].", "max_tokens": 3000}),
         ),
+        ("review", json!({"max_tokens": 3000})),
         ("read_document", json!({"path": "gone.md"})),
     ] {
         let mut answer = given(&snapshot(), op, args.clone());

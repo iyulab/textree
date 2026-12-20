@@ -15,7 +15,7 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
 {
     public const string Instructions =
         "A folder of Markdown documents (the knowledge folder). " +
-        "To look something up, call find with the words it would be written in, then read_document with the path and line of a hit; related shows what else belongs to a document. tree shows how the folder is organized. " +
+        "To look something up, call find with the words it would be written in, then read_document with the path and line of a hit; related shows what else belongs to a document. tree shows how the folder is organized, and review where it has grown or says a thing twice. " +
         "Answers stay within max_tokens (an estimate) and say what is left and how to get it: ask for the part you need rather than for everything. " +
         "To add something, call prepare with the new text first: it tells what is already there, what differs, and where it could go. " +
         "To change the folder, call a planning tool (plan_changes for several writes at once, or move, delete, split, merge, add_document, replace_document, edit_section): each returns a plan and writes nothing. " +
@@ -81,6 +81,19 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         [Description("The new text, in Markdown.")] string text,
         [Description(Room)] long max_tokens = 4000)
         => Text(folder.Prepare(text, max_tokens));
+
+    [McpServerTool(Name = "review", Title = "Where to tidy", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Where the knowledge folder may want tidying, largest first: wide lists folders by how many documents and folders are directly in them, deep by how many pieces the paths of their documents have, long lists documents by their characters, and repeated lists paragraphs that several documents have word for word (chars: how many characters are there again). The same thing said in other words is not found. left counts what did not fit: ask for one measure with skip. These are counts, not faults: read what is listed before you plan a change.")]
+    public CallToolResult Review(
+        [Description("Only this folder and what is under it, relative to the knowledge folder.")] string? path = null,
+        [Description("Only one measure: wide, deep, long or repeated.")] string? measure = null,
+        [Description("Only folders with more than this many documents and folders directly in them.")] long? over_children = null,
+        [Description("Only documents whose path has more than this many pieces.")] long? over_depth = null,
+        [Description("Only documents with more than this many characters.")] long? over_chars = null,
+        [Description("Only paragraphs of which more than this many characters are there again.")] long? over_repeated = null,
+        [Description("Leave out this many of the largest; needs measure.")] long? skip = null,
+        [Description(Room)] long max_tokens = 3000)
+        => Text(folder.Review(max_tokens, path, measure, over_children, over_depth, over_chars, over_repeated, skip));
 
     // ---- planning (writes nothing) ----------------------------------------------------------------
 

@@ -24,6 +24,7 @@ cargo run --release -p textree-cli -- find path/to/notes "when to water"    # th
 cargo run --release -p textree-cli -- read path/to/notes trip.md --section "Day 1" --max-tokens 1000
 cargo run --release -p textree-cli -- related path/to/notes trip.md         # what belongs with it, and why
 cargo run --release -p textree-cli -- prepare path/to/notes new.md          # what is already there about a text
+cargo run --release -p textree-cli -- review path/to/notes                  # what is wide, deep, long or said twice
 cargo run --release -p textree-cli -- move path/to/notes a.md sub/a.md     # show the plan, change nothing
 cargo run --release -p textree-cli -- move path/to/notes a.md sub/a.md --apply
 cargo run --release -p textree-cli -- delete path/to/notes old.md --apply  # refused if links would break
@@ -56,6 +57,7 @@ As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.Server.dl
 |---|---|
 | `find`, `read_document`, `related`, `tree`, `check` | look things up: sections by their words, a document or section a page at a time, what is related and why, the hierarchy, broken links |
 | `prepare` | what the folder already holds about a new text: what is there, what differs, where it could go, which documents and tags fit |
+| `review` | where the folder may want tidying: what is wide, deep, long, or there word for word in several documents, largest first; the limits are the caller's |
 | `plan_changes` | plans several writes as one change |
 | `move`, `delete`, `split`, `merge`, `add_document`, `replace_document`, `edit_section` | plan one change |
 | `apply_plan` | the only tool that writes: it takes a plan by its `plan_id` (or the plan unchanged), and refuses it if it was edited or the folder changed since |
@@ -101,7 +103,7 @@ in a container), then `dotnet publish dotnet/src/Textree.Mcp.Server -p:TextreeNa
 | **Relation graph** | Backlinks, tag → documents, broken links, orphans. Derived data: it can always be rebuilt from the documents |
 | **Look-ups** | Find sections by their words, read a page at a time, related documents with reasons, what is already there about a new text — each within a given room, worked out from the documents at the time of the question |
 | **Change sets** | Move or rename, delete, split a document into sections, merge documents, add a document, replace its text, append to it and give one of its sections a new body, with links rewritten so they keep meaning what they meant. Operations that only write text can be planned together as one change. A saved plan carries its operations and is applied only if they still give exactly that plan. Every change set is checked: content is preserved or its removal is explicit, links resolve, nothing is orphaned, the change stays within its budget (a count of touched nodes and rewritten bytes). A change is applied whole or not at all, and never over a stale plan |
-| **Thresholds** | Width, depth, length, cohesion and duplication measures that tell when a part of the hierarchy should be reorganized. Values come from a policy the consumer supplies |
+| **Review** | Width, depth, length and word-for-word repetition, largest first or above the limits the consumer gives. Counts only: what to do about them is for whoever reads them. A measure of cohesion is planned |
 | **Ingest harness** | Places new text by walking the hierarchy from the top and repairs a change set that fails its checks (reorganizing a subtree when a threshold is crossed is planned). Uses a language model through a port |
 
 ## Ports

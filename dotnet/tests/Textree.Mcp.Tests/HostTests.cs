@@ -156,7 +156,7 @@ public sealed class HostTests
         await using var server = new Server(alongside: b => b.WithTools([McpServerTool.Create((int a) => a + 1, new() { Name = "host_tool" })]));
         await using var client = await server.Connect();
         var tools = await client.ListToolsAsync(cancellationToken: Ct);
-        Assert.Equal(16, tools.Count);
+        Assert.Equal(17, tools.Count);
         foreach (var tool in tools)
         {
             var has = tool.JsonSchema.GetProperty("properties").TryGetProperty("ticket", out _);

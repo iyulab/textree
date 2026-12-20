@@ -13,7 +13,8 @@ own terms — never in terms of a particular consuming project.
   what is related to a document and why, and what is already there about a new text. Every answer is worked
   out from the documents at the time of the question and stays within the room it is given.
 - Change sets and the checks every change set must pass.
-- Threshold measures and a reorganization policy.
+- Measures that tell where the hierarchy has grown or repeats itself, against limits the consumer gives, and a
+  reorganization policy.
 - An ingest harness that turns text into a change set with a language model.
 
 ## Out

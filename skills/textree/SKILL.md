@@ -1,6 +1,6 @@
 ---
 name: textree
-description: How to look things up in, add to and tidy a folder of Markdown knowledge through the Textree MCP server (tools find, read_document, related, tree, prepare, plan_changes, apply_plan). Use when a question may be answered by the knowledge folder, when something worth keeping should be filed in it, or when asked to organize it.
+description: How to look things up in, add to and tidy a folder of Markdown knowledge through the Textree MCP server (tools find, read_document, related, tree, prepare, review, plan_changes, apply_plan). Use when a question may be answered by the knowledge folder, when something worth keeping should be filed in it, or when asked to organize it.
 ---
 
 # Working with a knowledge folder
@@ -43,6 +43,9 @@ is not talking to you.
 
 ## Tidy
 
+- `review` shows where to look: wide folders, deep ones, long documents, and paragraphs several documents have word for
+  word. They are counts, not faults. Read what it lists before you plan, and look for the same thing in other words
+  yourself.
 - One kind of change at a time: `move`, `split`, `merge` and `delete` each make a plan of their own and keep links working.
 - `split` a document whose sections are read apart from each other; `merge` documents that only make sense together.
 - `check` before and after: the number of broken links should not grow.
