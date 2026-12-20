@@ -106,6 +106,42 @@ public sealed class HostTests
     }
 
     [Fact]
+    public async Task An_agent_cannot_change_what_the_host_keeps()
+    {
+        IReadOnlyList<string> keep = [];
+        var store = new MemoryKnowledgeStore("kept").Write("index.md", "# Index\n\n[[rose]]\n").Write("rose.md", "# Rose\n");
+        await using var server = new Server(o => o.Open = async (_, ct) =>
+        {
+            var tree = await StoredTree.ReadAsync(store, ct);
+            tree.Keep = keep;
+            return tree;
+        });
+        await using var client = await server.Connect();
+        Assert.All(await client.ListToolsAsync(cancellationToken: Ct), t => Assert.DoesNotContain("\"keep\"", t.JsonSchema.GetRawText()));
+
+        var plan = await Call(client, "move", new { ticket = "any", from = "rose.md", to = "tulip.md" });
+        Assert.NotEqual(true, plan.IsError);
+        // Someone settles the document after the plan was made.
+        keep = ["rose.md"];
+        foreach (var late in new[]
+        {
+            await Call(client, "apply_plan", new { ticket = "any", plan_id = PlanId(plan) }),
+            await Call(client, "apply_plan", new { ticket = "any", plan = plan.StructuredContent }),
+            await Call(client, "move", new { ticket = "any", from = "rose.md", to = "tulip.md" }),
+            await Call(client, "plan_changes", new { ticket = "any", operations = new[] { new { op = "append", path = "rose.md", content = "Red." } } }),
+        })
+        {
+            Assert.True(late.IsError);
+            Assert.Contains("refused [keep] rose.md", All(late));
+        }
+        Assert.Equal("# Rose\n", await Content(store, "rose.md"));
+        // The link in what is kept follows what moves elsewhere.
+        keep = ["index.md"];
+        Assert.NotEqual(true, (await Call(client, "apply_plan", new { ticket = "any", plan_id = PlanId(plan) })).IsError);
+        Assert.Equal("# Index\n\n[[tulip]]\n", await Content(store, "index.md"));
+    }
+
+    [Fact]
     public async Task Calls_at_the_same_time_do_not_mix()
     {
         await using var server = new Server();

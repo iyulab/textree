@@ -53,11 +53,19 @@ pub struct Policy {
     /// The most bytes of link text a change may rewrite.
     #[serde(default, rename = "max_bytes")]
     pub max_changed_bytes: Option<usize>,
+    /// Documents and folders to leave as they are. A change is refused that would write, move,
+    /// split, merge or delete one, or something in one, or put something new in one. Links in
+    /// them still follow what other changes move: only their address is written. Names are
+    /// compared without regard to case or normalization form; a path that names nothing (yet) is
+    /// not an error.
+    #[serde(default)]
+    pub keep: Vec<String>,
 }
 
 /// What a plan records of the policy it was made under: the permissions it needs. Limits
-/// (`max_touched`, `max_bytes`) only decide whether a plan is made, so a plan does not carry
-/// them — what it carries can all be checked by planning again.
+/// (`max_touched`, `max_bytes`) and what to `keep` only decide whether a plan is made, so a plan
+/// does not carry them — what it carries can all be checked by planning again. What to keep may be
+/// another list by the time a plan is applied, so it is given again then ([`crate::recheck`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Permissions {
     /// The plan leaves a link broken, which the policy allowed.
@@ -186,7 +194,8 @@ pub fn nodes_fingerprint(nodes: &[Node]) -> String {
 /// The invariants every change set has to keep.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
-    /// `I1` content kept · `I2` links intact · `I3` nothing left empty · `I4` budget · `I5` names.
+    /// `I1` content kept · `I2` links intact · `I3` nothing left empty · `I4` budget · `I5` names ·
+    /// `keep` what the policy leaves as it is.
     pub invariant: &'static str,
     pub path: String,
     pub line: Option<usize>,

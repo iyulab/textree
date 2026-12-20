@@ -23,7 +23,10 @@ use crate::port::{Issue, Listing, Node, NodeKind, ReadPort};
 use crate::read::{read_document, RawLink, Reading, Syntax};
 use crate::resolve::{Index, Resolution};
 
+mod keep;
 pub(crate) mod restructure;
+
+use keep::Keep;
 
 /// What planning needs to know about a hierarchy: its nodes and every readable document.
 pub struct Snapshot {
@@ -164,7 +167,11 @@ pub fn plan(snapshot: &Snapshot, op: &Op, policy: &Policy) -> Result<Plan, PlanE
     }
     // Paths name nodes as the store spells them, whichever normalization form they were typed in.
     let op = &stored_op(snapshot, op);
+    // First what is to be left alone: no other way of making the change would do.
+    let keep = Keep::new(&policy.keep)?;
+    refuse(keep.against(snapshot, std::slice::from_ref(op)))?;
     let mut planned = plan_op(snapshot, op, policy)?;
+    refuse(keep.against_changes(&planned.changes))?;
     // The plan records the permission it relies on: `break_links` only when it does leave a
     // link broken, so a plan cannot be made to claim a permission it never needed.
     let break_links = policy.break_links && {
@@ -177,6 +184,14 @@ pub fn plan(snapshot: &Snapshot, op: &Op, policy: &Policy) -> Result<Plan, PlanE
     planned.changes.ops = vec![op.clone()];
     planned.changes.policy = Permissions { break_links };
     Ok(planned)
+}
+
+fn refuse(violations: Vec<Violation>) -> Result<(), PlanError> {
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(PlanError::Refused(violations))
+    }
 }
 
 /// The operation with each path in the spelling the hierarchy stores it in.
@@ -422,6 +437,10 @@ pub enum RecheckError {
     NoOperations,
     /// The plan is not what its operations give on this hierarchy.
     NotMatching,
+    /// The plan would change something that is to be left as it is.
+    Kept(Vec<Violation>),
+    /// A path to keep is not a path inside the root.
+    Usage(String),
 }
 
 impl std::fmt::Display for RecheckError {
@@ -436,6 +455,11 @@ impl std::fmt::Display for RecheckError {
                 f,
                 "refused [plan]: the plan does not match what its operations produce on this folder"
             ),
+            RecheckError::Kept(violations) => {
+                let lines: Vec<String> = violations.iter().map(ToString::to_string).collect();
+                f.write_str(&lines.join("\n"))
+            }
+            RecheckError::Usage(message) => f.write_str(message),
         }
     }
 }
@@ -444,7 +468,18 @@ impl std::fmt::Display for RecheckError {
 /// before it is committed: first that nothing it read has changed, then that its operations,
 /// planned again here, give exactly this plan. Only a plan the engine itself would make now is
 /// returned, so nothing is written that the engine did not work out from the current state.
-pub fn recheck(snapshot: &Snapshot, changes: &ChangeSet) -> Result<Plan, RecheckError> {
+///
+/// `keep` is what to leave as it is now ([`Policy::keep`]), whatever it was when the plan was made.
+pub fn recheck(
+    snapshot: &Snapshot,
+    changes: &ChangeSet,
+    keep: &[String],
+) -> Result<Plan, RecheckError> {
+    let kept = |e: PlanError| match e {
+        PlanError::Usage(message) => RecheckError::Usage(message),
+        PlanError::Refused(violations) => RecheckError::Kept(violations),
+    };
+    let keep = Keep::new(keep).map_err(kept)?;
     let stale = crate::change::stale_paths(&snapshot.nodes, changes);
     if !stale.is_empty() {
         return Err(RecheckError::Stale(stale));
@@ -457,7 +492,11 @@ pub fn recheck(snapshot: &Snapshot, changes: &ChangeSet) -> Result<Plan, Recheck
         ..Policy::default()
     };
     match plan_many(snapshot, &changes.ops, &policy) {
-        Ok(planned) if planned.changes == *changes => Ok(planned),
+        Ok(planned) if planned.changes == *changes => {
+            refuse(keep.against(snapshot, &changes.ops)).map_err(kept)?;
+            refuse(keep.against_changes(changes)).map_err(kept)?;
+            Ok(planned)
+        }
         _ => Err(RecheckError::NotMatching),
     }
 }

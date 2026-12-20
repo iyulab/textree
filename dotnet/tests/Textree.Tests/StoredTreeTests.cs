@@ -71,6 +71,29 @@ public sealed class StoredTreeTests
     }
 
     [Fact]
+    public async Task What_is_kept_is_left_alone_when_planning_and_when_applying()
+    {
+        var store = Store();
+        var tree = await StoredTree.ReadAsync(store, Ct);
+        var before = await Texts(store);
+        var plan = tree.Plan(Move("notes/trip.md", "trip.md")).Value!;
+        tree.Keep = ["notes"];
+        const string Reason = "refused [keep] notes/trip.md: is in notes, which is to be left as it is\n";
+        Assert.Equal(new EngineError("refused", Reason), tree.Plan(Move("notes/trip.md", "trip.md")).Error);
+        Assert.Equal(new EngineError("refused", Reason), (await tree.ApplyAsync(plan, Ct)).Error);
+        Assert.Equal(before, await Texts(store));
+
+        // What a policy keeps is kept besides.
+        var policy = new JsonObject { ["keep"] = new JsonArray("index.md") };
+        Assert.Contains("[keep] index.md", tree.Plan(Move("index.md", "start.md"), policy).Error!.Message);
+        Assert.Contains("[keep] notes", tree.Plan(Move("notes", "places"), policy).Error!.Message);
+        Assert.Single(policy["keep"]!.AsArray());
+
+        tree.Keep = ["index.md"];
+        Assert.True((await tree.ApplyAsync(plan, Ct)).Ok);
+    }
+
+    [Fact]
     public async Task A_document_that_changes_while_the_store_is_read_is_read_again()
     {
         var store = new Wrapped(Store());

@@ -282,3 +282,24 @@ fn a_plan_records_break_links_only_when_it_breaks_a_link() {
     assert_eq!(err, NOT_MATCHING);
     assert_eq!(s.state(), before);
 }
+
+#[test]
+fn a_saved_plan_is_held_to_what_is_kept_when_it_is_applied() {
+    let s = folder();
+    let root = s.0.to_str().unwrap();
+    let (file, _) = saved_move(&s, &["--keep", "plan.md", "--keep", "other.md"]);
+    let before = s.state();
+    let saved = file.to_str().unwrap();
+    let (code, _, err) = textree(&[
+        "apply", root, saved, "--keep", "other.md", "--keep", "notes",
+    ]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(
+        err,
+        "refused [keep] notes/trip.md: is in notes, which is to be left as it is\n"
+    );
+    assert_eq!(s.state(), before);
+    let (code, _, err) = textree(&["apply", root, saved, "--keep", "plan.md"]);
+    let _ = fs::remove_file(&file);
+    assert_eq!(code, 0, "{err}");
+}

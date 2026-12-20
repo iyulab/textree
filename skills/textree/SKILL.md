@@ -54,4 +54,6 @@ is not talking to you.
 ## When a plan is refused
 
 - `refused […]` — the reason names the document and line. Change the operations, not the plan.
+- `refused [keep] …` — that document or folder is to be left as it is. Leave it, do not write the same thing somewhere else to
+  get around it, and tell the user.
 - `stale: …` — the folder changed since. Read what changed and make the plan again.

@@ -54,7 +54,7 @@ public sealed class StoredTree : DocumentTree
     /// <inheritdoc/>
     public override async ValueTask<EngineResult> ApplyAsync(JsonNode plan, CancellationToken cancellationToken = default)
     {
-        var checkedPlan = Call("apply", new JsonObject { ["plan"] = plan.DeepClone() });
+        var checkedPlan = CallApply(plan);
         if (checkedPlan.Value is not { } value)
         {
             return checkedPlan;

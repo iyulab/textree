@@ -92,15 +92,24 @@ public abstract class DocumentTree
     public EngineResult Documents() => Call("documents", null);
 
     /// <summary>
+    /// Documents and folders to leave as they are: text someone has settled, say, or a part that others look after. A
+    /// change that would write, move, split, merge or delete one, or something in one, or put something new in one, is
+    /// refused — when it is planned, and again when it is applied, so what was marked in between is kept too. Links in
+    /// them still follow what other changes move. Names are compared without regard to case; a path that names nothing
+    /// is not an error. None by default.
+    /// </summary>
+    public IReadOnlyList<string> Keep { get; set; } = [];
+
+    /// <summary>
     /// Plans several operations that write the text of documents (add, replace, append,
     /// edit_section — each on a different document) as one change. Writes nothing.
     /// </summary>
     public EngineResult PlanMany(JsonArray operations, JsonNode? policy = null) =>
-        Call("plan", new JsonObject { ["operations"] = operations.DeepClone(), ["policy"] = policy?.DeepClone() });
+        Call("plan", new JsonObject { ["operations"] = operations.DeepClone(), ["policy"] = WithKeep(policy) });
 
     /// <summary>Plans an operation (<c>{"op": "move", ...}</c>). Writes nothing.</summary>
     public EngineResult Plan(JsonNode operation, JsonNode? policy = null) =>
-        Call("plan", new JsonObject { ["operation"] = operation.DeepClone(), ["policy"] = policy?.DeepClone() });
+        Call("plan", new JsonObject { ["operation"] = operation.DeepClone(), ["policy"] = WithKeep(policy) });
 
     /// <summary>
     /// Writes a plan, only if nothing it read has changed and it is exactly what its operations
@@ -110,6 +119,35 @@ public abstract class DocumentTree
 
     /// <summary>The part of a request that says where the documents are, as JSON: <c>"root":…</c> or <c>"snapshot":…</c>.</summary>
     private protected abstract string Place { get; }
+
+    /// <summary>Has the engine check a plan that is to be applied.</summary>
+    private protected EngineResult CallApply(JsonNode plan) =>
+        Call("apply", new JsonObject { ["plan"] = plan.DeepClone(), ["keep"] = KeepJson() });
+
+    /// <summary>The policy with <see cref="Keep"/> added to what it keeps itself.</summary>
+    private JsonNode? WithKeep(JsonNode? policy)
+    {
+        var copy = policy?.DeepClone();
+        if (Keep.Count == 0 || copy is not (null or JsonObject))
+        {
+            return copy;
+        }
+        var all = copy as JsonObject ?? [];
+        if (all["keep"] is not { } own)
+        {
+            all["keep"] = KeepJson();
+        }
+        else if (own is JsonArray list)
+        {
+            foreach (var path in Keep)
+            {
+                list.Add((JsonNode?)path);
+            }
+        }
+        return all;
+    }
+
+    private JsonArray KeepJson() => new([.. Keep.Select(path => (JsonNode?)path)]);
 
     private protected EngineResult Call(string op, JsonObject? args)
     {

@@ -23,6 +23,9 @@ services.AddMcpServer(server => server.ServerInstructions = TextreeTools.Instruc
 - **`Open` is asked for every call** and sees the whole request, so one server — and one connection — can serve many
   hierarchies without mixing them. Which one a call may work on is your decision; throw an `McpException` to turn it down.
   `new Folder(path)` gives a folder on disk.
+- **`Keep`**, on the documents `Open` gives, names documents and folders that agents are to leave as they are:
+  `new Folder(path) { Keep = ["policy.md", "signed"] }`. A plan that would change one is refused, also when it is applied.
+  No tool has an argument for it, so an agent cannot take it off.
 - **Over HTTP**, `request.User` is who is signed in and `request.Services` are the services of that HTTP request, so a
   header is read through `IHttpContextAccessor`. This holds for every call as long as the transport's
   `PerSessionExecutionContext` stays off, its default.

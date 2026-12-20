@@ -14,6 +14,16 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   documents are, documents by length, and paragraphs that several documents have word for word, each largest first.
   Limits come from the caller and leave out what is not above them; there are no built-in ones. A text in many documents
   is one entry. The same thing said in other words is not found, and cohesion is not measured.
+- `Policy::keep` (`--keep` on the commands that change and on `textree apply`; `policy.keep` and, for `apply`, `keep` in the
+  C interface; `DocumentTree.Keep`) names documents and folders to leave as they are. A change that would write, move, split,
+  merge or delete one, or something in one, or put something new in one, is refused as `[keep]`, both when it is planned
+  and when the plan is applied. Links in them still follow what other changes move. The MCP tools have no argument for
+  it: a host sets it on the documents it opens.
+
+### Changed
+
+- `recheck`, `request::check_received` and `textree_folder::edit::apply_outside` take the paths to keep; pass `&[]` for none.
+  `Policy` has a new field, so a literal that names every field needs `keep` or `..Policy::default()`.
 
 ## [0.1.0-preview.1] - 2026-12-17
 

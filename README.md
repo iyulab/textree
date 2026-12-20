@@ -30,6 +30,7 @@ cargo run --release -p textree-cli -- move path/to/notes a.md sub/a.md --apply
 cargo run --release -p textree-cli -- delete path/to/notes old.md --apply  # refused if links would break
 cargo run --release -p textree-cli -- split path/to/notes trip.md --apply   # one document per ## section
 cargo run --release -p textree-cli -- merge path/to/notes a.md b.md --apply # b.md becomes a section of a.md
+cargo run --release -p textree-cli -- move path/to/notes a.md b/a.md --keep policy.md --keep signed  # refused if it would change these
 cargo run --release -p textree-cli -- add path/to/notes new.md text.md      # a new document from a file (- for stdin)
 cargo run --release -p textree-cli -- append path/to/notes a.md text.md     # text added at the end of a document
 cargo run --release -p textree-cli -- edit-section path/to/notes a.md "Schedule" body.md  # a new body for one section
@@ -71,6 +72,10 @@ and has its plan checked. [`skills/textree/SKILL.md`](skills/textree/SKILL.md) t
 any size can be read. Models count tokens each in their own way: the number is an
 estimate that mostly comes out high; text dense with HTML can take a few percent more than estimated.
 Finding goes by words, not by meaning, and keeps no index.
+
+**What is settled stays.** A caller can name documents and folders to leave as they are (`--keep`, `DocumentTree.Keep`). A
+change to one is refused when it is planned and again when it is applied; links in them still follow what moves elsewhere.
+An MCP host sets this for its agents, who have no argument to take it off.
 
 Every tool declares its MCP safety hints. Results are the engine's JSON. The server writes only inside
 `--root`; its only network use is the language model given with `--llm-endpoint`, and the only setting it reads

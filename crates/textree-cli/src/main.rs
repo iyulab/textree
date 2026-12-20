@@ -268,6 +268,9 @@ enum Command {
         folder: String,
         /// The saved plan
         plan: String,
+        /// Leave this document or folder as it is: refuse a plan that changes it (may be repeated)
+        #[arg(long, value_name = "PATH")]
+        keep: Vec<String>,
     },
 }
 
@@ -463,7 +466,7 @@ fn main() -> ExitCode {
             ),
             Err(code) => code,
         },
-        Command::Apply { folder, plan } => edit::apply_saved(&folder, &plan),
+        Command::Apply { folder, plan, keep } => edit::apply_saved(&folder, &plan, &keep),
     }
 }
 

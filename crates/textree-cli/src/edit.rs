@@ -24,6 +24,9 @@ pub struct Options {
     /// Refuse a change that would rewrite more than this many bytes of links
     #[arg(long, value_name = "N")]
     max_bytes: Option<usize>,
+    /// Leave this document or folder as it is: refuse a change to it (may be repeated)
+    #[arg(long, value_name = "PATH")]
+    keep: Vec<String>,
 }
 
 /// The text of a file, or of standard input for `-`.
@@ -57,6 +60,7 @@ pub fn run(folder: &str, op: Op, break_links: bool, opts: &Options) -> ExitCode 
         max_touched: opts.max_touched,
         max_changed_bytes: opts.max_bytes,
         break_links,
+        keep: opts.keep.clone(),
     };
     let planned = match plan_change(&store, &op, &policy) {
         Ok(planned) => planned,
@@ -88,7 +92,7 @@ pub fn run(folder: &str, op: Op, break_links: bool, opts: &Options) -> ExitCode 
     ExitCode::SUCCESS
 }
 
-pub fn apply_saved(folder: &str, plan_file: &str) -> ExitCode {
+pub fn apply_saved(folder: &str, plan_file: &str, keep: &[String]) -> ExitCode {
     let store = match FolderStore::open(folder) {
         Ok(store) => store,
         Err(message) => return usage(message),
@@ -101,7 +105,7 @@ pub fn apply_saved(folder: &str, plan_file: &str) -> ExitCode {
         Ok(v) => v,
         Err(e) => return usage(format!("{plan_file}: not a plan: {e}")),
     };
-    match apply_outside(&store, &received, &format!("{plan_file}: not a plan")) {
+    match apply_outside(&store, &received, keep, &format!("{plan_file}: not a plan")) {
         Ok(planned) => {
             println!("{}", applied_line(&planned.changes));
             ExitCode::SUCCESS

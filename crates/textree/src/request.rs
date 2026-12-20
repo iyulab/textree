@@ -106,19 +106,21 @@ pub fn received_plan(received: &Value, what: &str) -> Result<ChangeSet, Failure>
 
 /// Plans the operations of a received plan again. It has to be not stale, and exactly what its
 /// operations give on the hierarchy as it is now — the same JSON value, with no field added, left
-/// out or changed.
+/// out or changed. `keep` is what to leave as it is ([`Policy::keep`]): the plan does not carry it.
 pub fn check_received(
     snapshot: &Snapshot,
     changes: &ChangeSet,
     received: &Value,
+    keep: &[String],
 ) -> Result<Plan, Failure> {
     let refused = |e: RecheckError| Failure {
         kind: FailureKind::Refused,
         lines: vec![e.to_string()],
     };
-    let planned = match recheck(snapshot, changes) {
+    let planned = match recheck(snapshot, changes, keep) {
         Ok(planned) => planned,
         Err(RecheckError::Stale(paths)) => return Err(CommitError::Stale(paths).into()),
+        Err(RecheckError::Usage(message)) => return Err(Failure::usage(message)),
         Err(e) => return Err(refused(e)),
     };
     if serde_json::to_value(&planned.changes).as_ref().ok() != Some(received) {

@@ -357,3 +357,37 @@ fn a_request_names_a_folder_or_hands_documents_in() {
         .unwrap()
         .contains("hidden"));
 }
+
+#[test]
+fn what_is_kept_is_left_alone_when_planning_and_when_applying() {
+    let s = folder();
+    let path = "index.md";
+    for stored in [false, true] {
+        let call = |op: &str, args: Value| {
+            if stored {
+                given(&snapshot(), op, args)
+            } else {
+                s.call(op, args)
+            }
+        };
+        let operation = json!({"op": "append", "path": path, "content": "more"});
+        let keep = json!([path]);
+        let refused = call(
+            "plan",
+            json!({"operation": operation, "policy": {"keep": keep}}),
+        );
+        assert_eq!(refused["error"]["kind"], "refused", "{refused}");
+        // Marked only after the plan was made.
+        let plan = call("plan", json!({"operation": operation}));
+        assert_eq!(plan["ok"], true, "{plan}");
+        let late = call("apply", json!({"plan": plan["result"], "keep": keep}));
+        assert_eq!(
+            late["error"]["message"],
+            "refused [keep] index.md: is to be left as it is\n"
+        );
+        let wrong = call("apply", json!({"plan": plan["result"], "keep": path}));
+        assert_eq!(wrong["error"]["kind"], "usage");
+        let other = json!({"plan": plan["result"], "keep": ["other.md"]});
+        assert_eq!(call("apply", other)["ok"], true);
+    }
+}

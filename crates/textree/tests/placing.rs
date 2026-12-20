@@ -135,7 +135,7 @@ fn several_written_text_operations_are_one_plan_and_recheck_to_the_same_plan() {
     assert!(w.contains_key("reading/habits.md") && w.contains_key("kitchen/kitchen.md"));
     assert_eq!(p.changes.creates.len(), 2);
     assert!(p.changes.new_broken.is_empty());
-    let again = recheck(&snap, &p.changes).unwrap();
+    let again = recheck(&snap, &p.changes, &[]).unwrap();
     assert_eq!(again.changes, p.changes);
 }
 

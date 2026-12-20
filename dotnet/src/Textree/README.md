@@ -33,6 +33,9 @@ Console.WriteLine(applied.Ok ? "moved, with the links to it rewritten" : applied
 
 Results are JSON (`System.Text.Json.Nodes`).
 
+`notes.Keep = ["policy.md", "signed"]` names documents and folders to leave as they are: a change to them is refused when
+it is planned and when it is applied, while links in them still follow what moves elsewhere.
+
 ## Documents in a store of your own
 
 Documents do not have to be files. Implement `IKnowledgeStore` over your database (list, read, commit) and read it

@@ -27,7 +27,7 @@
 //! | `read_document` | `path` | `{path, text, headings, tags, links, backlinks}` |
 //! | `documents` | — | `{documents: [{path, text, headings}], unreadable: [{path, message}]}` — every readable document in one call |
 //! | `plan` | `operation` (or `operations`, several written-text operations as one plan), `policy?` | the plan (a change set, format 2) |
-//! | `apply` | `plan` | `{applied}` — the plan is written only if it is exactly what its operations give now |
+//! | `apply` | `plan`, `keep?` | `{applied}` — the plan is written only if it is exactly what its operations give now; `keep` is what to leave as it is, as in `policy` — a plan does not carry it |
 //!
 //! `apply` on a `snapshot` runs the same checks and writes nothing: its result also has `changes`
 //! ([`textree::StoreChanges`]), for the caller to commit in one transaction.
@@ -99,15 +99,15 @@ impl Place {
         }
     }
 
-    fn apply(&self, received: &Value) -> Result<Value, Failure> {
+    fn apply(&self, received: &Value, keep: &[String]) -> Result<Value, Failure> {
         match self {
             Place::Folder(store) => {
-                let planned = apply_outside(store, received, "plan")?;
+                let planned = apply_outside(store, received, keep, "plan")?;
                 Ok(json!({"applied": applied_line(&planned.changes)}))
             }
             Place::Given(given) => {
                 let changes = received_plan(received, "plan")?;
-                let planned = check_received(&Snapshot::read(given), &changes, received)?;
+                let planned = check_received(&Snapshot::read(given), &changes, received, keep)?;
                 let changes = given.changes(&planned).map_err(|why| Failure {
                     kind: FailureKind::Failed,
                     lines: vec![format!("error: {why}")],
@@ -153,7 +153,11 @@ fn handle(request: &str) -> Result<Value, Failure> {
             let received = args
                 .get("plan")
                 .ok_or_else(|| Failure::usage("missing argument: plan"))?;
-            place.apply(received)
+            let keep: Vec<String> = match args.get("keep") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(_) => field(args, "keep")?,
+            };
+            place.apply(received, &keep)
         }
         op if look::OPS.contains(&op) => look::answer(store, op, args),
         other => Err(Failure::usage(format!("unknown op: {other}"))),

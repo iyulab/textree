@@ -29,7 +29,7 @@ public sealed class Folder : DocumentTree
     /// Writes a plan, only if nothing it read has changed and it is exactly what its operations
     /// give on the folder now.
     /// </summary>
-    public EngineResult Apply(JsonNode plan) => Call("apply", new JsonObject { ["plan"] = plan.DeepClone() });
+    public EngineResult Apply(JsonNode plan) => CallApply(plan);
 
     /// <inheritdoc cref="Apply"/>
     public override ValueTask<EngineResult> ApplyAsync(JsonNode plan, CancellationToken cancellationToken = default) => new(Apply(plan));

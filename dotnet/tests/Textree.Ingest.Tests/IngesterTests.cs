@@ -85,6 +85,22 @@ public sealed class IngesterTests
     }
 
     [Fact]
+    public async Task Goes_elsewhere_when_the_place_is_kept_and_fails_when_it_does_not()
+    {
+        using var s = Garden();
+        var kept = new Folder(s.Root) { Keep = ["garden/watering.md"] };
+        static string Answer(string prompt, bool listens) =>
+            prompt.Contains("You are in: the top folder") ? """{"action":"descend","item":"garden"}"""
+            : listens && prompt.Contains("[keep]") ? """{"action":"append","item":"D1","heading":"Drip"}"""
+            : """{"action":"append","item":"D2","heading":"Drip"}""";
+        var listens = await new Ingester(kept, new ScriptedChat((p, _) => Answer(p, true))).IngestAsync(new IngestRequest(Note), null, Ct);
+        Assert.Equal(("planned", "garden/garden.md"), (listens.Outcome, Assert.Single(listens.Placement).Target));
+        var insists = await new Ingester(kept, new ScriptedChat((p, _) => Answer(p, false))).IngestAsync(new IngestRequest(Note), null, Ct);
+        Assert.Equal("failed", insists.Outcome);
+        Assert.Contains("refused [keep] garden/watering.md", Assert.Single(insists.Violations!));
+    }
+
+    [Fact]
     public async Task Asks_the_same_and_plans_the_same_on_documents_from_a_store()
     {
         using var s = Garden();
