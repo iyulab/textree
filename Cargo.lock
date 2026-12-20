@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "textree"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "pulldown-cmark",
  "serde",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "textree-cli"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "clap",
  "serde_json",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "textree-ffi"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "textree-folder"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "serde",
  "serde_json",

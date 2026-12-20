@@ -7,6 +7,8 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ## [Unreleased]
 
+## [0.1.0-preview.2] - 2026-12-20
+
 ### Added
 
 - `review` (`textree::look::review`; `textree review`; `DocumentTree.Review` and the MCP tool `review`; `review` in the C
