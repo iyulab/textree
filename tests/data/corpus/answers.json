@@ -1,0 +1,602 @@
+[
+  {
+    "answer": {
+      "hits": [
+        {
+          "excerpt": "Raised beds on the south side, four of them. #garden\n\n- Soil mix and what went wrong last year: [[soil]]\n- When and how much to water: [[watering]] — the [schedule](watering.md#schedule) is the part I check most.\n- Photo of the beds in May: ![beds](assets/beds.png)\n\nCode from the irrigation timer's manual, kept as written: `[[not a link]]`\n\n```\n[[also not…",
+          "line": 1,
+          "path": "projects/garden/garden.md",
+          "section": [
+            "Garden"
+          ],
+          "size": 133
+        },
+        {
+          "excerpt": "- May: every two days, 10 minutes.\n- June to August: every day, 15 minutes; skip after rain.\n\nMulch keeps the soil from drying out between waterings.",
+          "line": 5,
+          "path": "projects/garden/watering.md",
+          "section": [
+            "Watering",
+            "Schedule"
+          ],
+          "size": 56
+        },
+        {
+          "excerpt": "Water in the morning so the leaves dry before evening.",
+          "line": 1,
+          "path": "projects/garden/watering.md",
+          "section": [
+            "Watering"
+          ],
+          "size": 78
+        },
+        {
+          "excerpt": "beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes,…",
+          "line": 1,
+          "path": "odd/long.md",
+          "section": [
+            "Long"
+          ],
+          "size": 2403
+        },
+        {
+          "excerpt": "Water the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the…",
+          "line": 3,
+          "path": "odd/crlf.md",
+          "section": [
+            "Lines",
+            "One"
+          ],
+          "size": 880
+        },
+        {
+          "excerpt": "Last year's mix had too much clay; the beds stayed wet into June. Replaced in the autumn.",
+          "line": 1,
+          "path": "archive/2025/soil.md",
+          "section": [
+            "Soil (2025)"
+          ],
+          "size": 37
+        }
+      ],
+      "total": 6
+    },
+    "args": {
+      "max_tokens": 3000,
+      "query": "watering tomato beds"
+    },
+    "op": "find"
+  },
+  {
+    "answer": {
+      "hits": [
+        {
+          "excerpt": "한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.…",
+          "line": 1,
+          "path": "odd/한글.md",
+          "section": [
+            "한글"
+          ],
+          "size": 1548
+        }
+      ],
+      "total": 1
+    },
+    "args": {
+      "max_tokens": 3000,
+      "query": "물주기"
+    },
+    "op": "find"
+  },
+  {
+    "answer": {
+      "path": "projects/garden/watering.md",
+      "related": [
+        {
+          "path": "projects/garden/garden.md",
+          "title": "Garden",
+          "why": [
+            {
+              "how": "linked_from",
+              "line": 6,
+              "text": "- When and how much to water: [[watering]] — the [schedule](watering.md#schedule) is the part I check most.",
+              "times": 2
+            },
+            {
+              "how": "same_folder"
+            }
+          ]
+        },
+        {
+          "path": "projects/garden/soil.md",
+          "title": "Soil",
+          "why": [
+            {
+              "how": "same_folder"
+            }
+          ]
+        }
+      ],
+      "total": 2
+    },
+    "args": {
+      "max_tokens": 3000,
+      "path": "projects/garden/watering.md"
+    },
+    "op": "related"
+  },
+  {
+    "answer": {
+      "line": 5,
+      "path": "projects/garden/watering.md",
+      "section": [
+        "Watering",
+        "Schedule"
+      ],
+      "text": "## Schedule\n\n- May: every two days, 10 minutes.\n- June to August: every day, 15 minutes; skip after rain.\n\nMulch keeps the soil from drying out between waterings.\n"
+    },
+    "args": {
+      "line": 5,
+      "max_tokens": 3000,
+      "path": "projects/garden/watering.md"
+    },
+    "op": "read"
+  },
+  {
+    "answer": {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "kind": "document",
+                  "path": "archive/2025/soil.md",
+                  "title": "Soil (2025)"
+                }
+              ],
+              "kind": "collection",
+              "path": "archive/2025"
+            }
+          ],
+          "kind": "collection",
+          "path": "archive"
+        },
+        {
+          "kind": "document",
+          "path": "inbox.md",
+          "title": "Inbox"
+        },
+        {
+          "children": [
+            {
+              "kind": "document",
+              "path": "odd/crlf.md",
+              "title": "Lines"
+            },
+            {
+              "kind": "document",
+              "path": "odd/long.md",
+              "title": "Long"
+            },
+            {
+              "kind": "document",
+              "path": "odd/한글.md",
+              "title": "한글"
+            }
+          ],
+          "kind": "collection",
+          "path": "odd"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "kind": "asset",
+                      "path": "projects/garden/assets/beds.png"
+                    }
+                  ],
+                  "kind": "collection",
+                  "path": "projects/garden/assets"
+                },
+                {
+                  "kind": "document",
+                  "path": "projects/garden/garden.md",
+                  "title": "Garden"
+                },
+                {
+                  "kind": "document",
+                  "path": "projects/garden/soil.md",
+                  "title": "Soil"
+                },
+                {
+                  "kind": "document",
+                  "path": "projects/garden/watering.md",
+                  "title": "Watering"
+                }
+              ],
+              "kind": "collection",
+              "path": "projects/garden"
+            },
+            {
+              "kind": "document",
+              "path": "projects/projects.md",
+              "title": "Projects"
+            }
+          ],
+          "kind": "collection",
+          "path": "projects"
+        },
+        {
+          "children": [
+            {
+              "kind": "document",
+              "path": "reading/books.md",
+              "title": "Books"
+            },
+            {
+              "kind": "document",
+              "path": "reading/notes-on-habits.md",
+              "title": "Notes on habits"
+            }
+          ],
+          "kind": "collection",
+          "path": "reading"
+        }
+      ],
+      "kind": "collection",
+      "path": ""
+    },
+    "args": {
+      "max_tokens": 3000
+    },
+    "op": "tree"
+  },
+  {
+    "answer": {
+      "folders": [
+        {
+          "about": "Raised beds on the south side, four of them. #garden",
+          "documents": 3,
+          "folder": "projects/garden"
+        },
+        {
+          "documents": 3,
+          "folder": "odd"
+        },
+        {
+          "documents": 1,
+          "folder": "archive/2025"
+        },
+        {
+          "about": "Things in progress at home. The garden is the big one this year; see [[garden]].",
+          "documents": 1,
+          "folder": "projects"
+        },
+        {
+          "documents": 2,
+          "folder": "reading"
+        }
+      ],
+      "known": [
+        {
+          "at": {
+            "line": 5,
+            "path": "odd/crlf.md",
+            "section": [
+              "Lines",
+              "One"
+            ]
+          },
+          "paragraph": 1,
+          "similar": {
+            "only_new": [
+              "beds in",
+              "morning."
+            ],
+            "only_there": [
+              "beds. Water",
+              "beds. Water the beds. Water the beds. Water the beds. Water the beds. Water the …"
+            ]
+          },
+          "standing": "similar",
+          "starts": "Water the beds in the morning."
+        }
+      ],
+      "links": [],
+      "new": [],
+      "paragraphs": 1,
+      "sections": [
+        {
+          "excerpt": "Water in the morning so the leaves dry before evening.",
+          "line": 1,
+          "path": "projects/garden/watering.md",
+          "section": [
+            "Watering"
+          ],
+          "size": 78
+        },
+        {
+          "excerpt": "Water the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the…",
+          "line": 3,
+          "path": "odd/crlf.md",
+          "section": [
+            "Lines",
+            "One"
+          ],
+          "size": 880
+        },
+        {
+          "excerpt": "Raised beds on the south side, four of them. #garden\n\n- Soil mix and what went wrong last year: [[soil]]\n- When and how much to water: [[watering]] — the [schedule](watering.md#schedule) is the part I check most.\n- Photo of the beds in May: ![beds](assets/beds.png)\n\nCode from the irrigation timer's manual, kept as written: `[[not a link]]`\n\n```\n[[also not…",
+          "line": 1,
+          "path": "projects/garden/garden.md",
+          "section": [
+            "Garden"
+          ],
+          "size": 133
+        },
+        {
+          "excerpt": "Last year's mix had too much clay; the beds stayed wet into June. Replaced in the autumn.",
+          "line": 1,
+          "path": "archive/2025/soil.md",
+          "section": [
+            "Soil (2025)"
+          ],
+          "size": 37
+        },
+        {
+          "excerpt": "beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes,…",
+          "line": 1,
+          "path": "odd/long.md",
+          "section": [
+            "Long"
+          ],
+          "size": 2403
+        },
+        {
+          "excerpt": "Things in progress at home. The garden is the big one this year; see [[garden]].",
+          "line": 1,
+          "path": "projects/projects.md",
+          "section": [
+            "Projects"
+          ],
+          "size": 31
+        },
+        {
+          "excerpt": "Two parts compost, one part topsoil, one part coarse sand. Test the pH in March. #garden #soil",
+          "line": 1,
+          "path": "projects/garden/soil.md",
+          "section": [
+            "Soil"
+          ],
+          "size": 34
+        },
+        {
+          "excerpt": "- *The Well-Tended Perennial Garden* — chapter 3 on soil is the useful one. #garden #reading\n- Notes on habits: [[notes-on-habits]]",
+          "line": 1,
+          "path": "reading/books.md",
+          "section": [
+            "Books"
+          ],
+          "size": 49
+        }
+      ],
+      "tags": [
+        "garden"
+      ]
+    },
+    "args": {
+      "max_tokens": 4000,
+      "text": "Water the beds in the morning."
+    },
+    "op": "prepare"
+  },
+  {
+    "answer": {
+      "deep": [
+        {
+          "depth": 3,
+          "documents": 1,
+          "path": "archive/2025"
+        },
+        {
+          "depth": 3,
+          "documents": 3,
+          "path": "projects/garden"
+        },
+        {
+          "depth": 2,
+          "documents": 3,
+          "path": "odd"
+        },
+        {
+          "depth": 2,
+          "documents": 1,
+          "path": "projects"
+        },
+        {
+          "depth": 2,
+          "documents": 2,
+          "path": "reading"
+        },
+        {
+          "depth": 1,
+          "documents": 1,
+          "path": ""
+        }
+      ],
+      "long": [
+        {
+          "chars": 7608,
+          "path": "odd/long.md",
+          "sections": 1
+        },
+        {
+          "chars": 2571,
+          "path": "odd/crlf.md",
+          "sections": 2
+        },
+        {
+          "chars": 1930,
+          "path": "odd/한글.md",
+          "sections": 1
+        },
+        {
+          "chars": 392,
+          "path": "projects/garden/garden.md",
+          "sections": 1
+        },
+        {
+          "chars": 231,
+          "path": "projects/garden/watering.md",
+          "sections": 2
+        },
+        {
+          "chars": 141,
+          "path": "reading/books.md",
+          "sections": 1
+        },
+        {
+          "chars": 105,
+          "path": "archive/2025/soil.md",
+          "sections": 1
+        },
+        {
+          "chars": 104,
+          "path": "reading/notes-on-habits.md",
+          "sections": 1
+        },
+        {
+          "chars": 103,
+          "path": "projects/garden/soil.md",
+          "sections": 1
+        },
+        {
+          "chars": 93,
+          "path": "projects/projects.md",
+          "sections": 1
+        },
+        {
+          "chars": 27,
+          "path": "inbox.md",
+          "sections": 1
+        }
+      ],
+      "repeated": [],
+      "wide": [
+        {
+          "children": 5,
+          "path": ""
+        },
+        {
+          "children": 3,
+          "path": "odd"
+        },
+        {
+          "children": 3,
+          "path": "projects/garden"
+        },
+        {
+          "children": 2,
+          "path": "reading"
+        },
+        {
+          "children": 1,
+          "path": "archive"
+        },
+        {
+          "children": 1,
+          "path": "archive/2025"
+        },
+        {
+          "children": 1,
+          "path": "projects"
+        }
+      ]
+    },
+    "args": {
+      "max_tokens": 3000
+    },
+    "op": "review"
+  },
+  {
+    "count": 8,
+    "first": [
+      {
+        "left": 1335,
+        "line": 1,
+        "next": "630-4582-ba4921548731ebae",
+        "path": "odd/한글.md",
+        "text": "# 한글\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n"
+      },
+      {
+        "left": 1117,
+        "line": 35,
+        "next": "1276-4582-ba4921548731ebae",
+        "path": "odd/한글.md",
+        "text": "한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n한글 물주기 기록.\n\n"
+      }
+    ],
+    "op": "pages",
+    "path": "odd/한글.md"
+  },
+  {
+    "count": 5,
+    "first": [
+      {
+        "left": 718,
+        "line": 1,
+        "next": "480-2571-f459ad1505e959a1",
+        "outline": [
+          {
+            "heading": "Lines",
+            "level": 1,
+            "line": 1,
+            "size": 884
+          },
+          {
+            "heading": "One",
+            "level": 2,
+            "line": 3,
+            "size": 880
+          }
+        ],
+        "path": "odd/crlf.md",
+        "text": "# Lines\r\n\r\n## One\r\n\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\n"
+      },
+      {
+        "left": 508,
+        "line": 32,
+        "next": "1092-2571-f459ad1505e959a1",
+        "path": "odd/crlf.md",
+        "text": "Water the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\nWater the beds.\r\n"
+      }
+    ],
+    "op": "pages",
+    "path": "odd/crlf.md"
+  },
+  {
+    "count": 11,
+    "first": [
+      {
+        "left": 2165,
+        "line": 1,
+        "next": "754-7608-aecb4d6e0917746c",
+        "path": "odd/long.md",
+        "text": "# Long\n\nbeds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds "
+      },
+      {
+        "left": 1926,
+        "line": 3,
+        "next": "1509-7608-aecb4d6e0917746c",
+        "path": "odd/long.md",
+        "text": "and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, beds and tomatoes, "
+      }
+    ],
+    "op": "pages",
+    "path": "odd/long.md"
+  }
+]
