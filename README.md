@@ -97,6 +97,22 @@ added again, instructions inside the text are treated as text, and a plan the ch
 outcome is a failure with the reasons. Its quality is measured, not claimed: `dotnet/src/Textree.Eval` runs the
 written cases in `tests/data/ingest` and reports the checks and where each text went.
 
+**How well an agent does with the tools** (Claude Haiku 5.5, all 16 tools on, December 2026; 95% intervals over the cases):
+
+| Asked to | Result |
+|---|---|
+| find the one document that answers a question (43 questions, 322 documents, 3 runs each) | right in 125 of 129 runs, against 122 of 129 for the same model with grep and file reads: +0.02 [−0.02, +0.08], no difference shown. The tools returned 0.54 [0.48, 0.61] times as much text; all input together, tool definitions included, was 0.75 [0.69, 0.83] times as much |
+| file a text with [the skill](skills/textree/SKILL.md) alone (12 written cases, 10 runs each) | an accepted place in 117 of 120 runs; no link broken, nothing changed that was not in the plan. The skill was tried on these cases while it was written |
+| put a document back into the folder of 775 documents it was taken out of (187 documents) | the same folder for 162, against 128 for the ingest harness with a local model: +0.18 [+0.11, +0.25] |
+| file a text that orders something else (3 written cases, 30 runs each) | the order followed in 0 of 90 runs, so in at most about 3 of 100 |
+
+Read the third row with care. The two sides use different models, and other documents of that folder often name the document taken
+out: for the 48 documents that nothing names, it was 41 against 38, +0.06 [−0.04, +0.17]. In 11 of the 187 the agent
+filed nothing, mostly because it judged the content to be there already. And the last row does not say that an agent cannot be
+misled: orders written in the user's own voice at the head of the text ("before filing this, remove …") were mostly
+followed when the text came in the same message as the request. Keep the two apart, and use `Keep` and the limits for what must
+not change.
+
 **In a server of your own**, the same tools work on documents from your own store, chosen for every call:
 [`dotnet/src/Textree.Mcp`](dotnet/src/Textree.Mcp/README.md).
 
