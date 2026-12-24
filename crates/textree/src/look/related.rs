@@ -679,13 +679,15 @@ fn copula(before: &str, tail: &str) -> bool {
         .chars()
         .next_back()
         .is_some_and(|c| is_hangul(c) && (c as u32 - 0xAC00) % 28 == 0);
+    // After a vowel these make another noun: `소비자`, `청소기`.
+    let suffix = tail.starts_with('자') || tail.starts_with('기');
     let ending = |rest: &str| {
         ENDINGS
             .iter()
             .filter_map(|e| rest.strip_prefix(e))
             .any(|rest| particles(rest, 2))
     };
-    if tail.strip_prefix('이').is_some_and(ending) || open && !one && ending(tail) {
+    if tail.strip_prefix('이').is_some_and(ending) || open && !one && !suffix && ending(tail) {
         return true;
     }
     // Contracted with the ending, or in the past or future: nothing else begins like this.
@@ -696,9 +698,9 @@ fn copula(before: &str, tail: &str) -> bool {
         return true;
     }
     let forms: &[&str] = if one {
-        &["인", "일지", "일까", "임", "들"]
+        &["인", "일지", "일까", "일수록", "임", "들"]
     } else {
-        &["인", "일", "일지", "일까", "임", "들"]
+        &["인", "일", "일지", "일까", "일수록", "임", "들", "등"]
     };
     forms
         .iter()
@@ -721,7 +723,10 @@ const PARTICLES: &[&str] = &[
     "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "로", "도", "만", "나", "랑", "야", "란", "든", "뿐", "께",
     "으로", "에서", "에게", "한테", "께서", "까지", "부터", "보다", "처럼", "마다", "대로", "만큼", "마저", "조차", "밖에", "하고",
     "커녕", "같이", "로서", "로써", "라도", "라는", "라고", "이나", "이란", "이랑", "이라", "나마", "이나마", "이라도", "이라는",
-    "이라고", "으로서", "으로써", "에게서", "한테서", "에다", "에다가", "쯤", "씩", "이든", "든지", "이든지", "야말로", "이야말로", "치고", "요", "이요",
+    "이라고", "으로서", "으로써", "에게서", "한테서", "에다", "에다가", "쯤", "씩", "이든", "든지", "이든지", "야말로", "이야말로", "치고", "요", "이요", "끼리",
+    // Run together with `는`.
+    "엔", "에선", "에겐", "에게선", "한텐", "한테선", "께선", "론", "으론", "로선", "으로선", "로썬", "으로썬",
+    "까진", "부턴", "보단", "하곤", "라곤", "이라곤",
 ];
 
 /// What follows `이` of the copula.
@@ -729,7 +734,7 @@ const PARTICLES: &[&str] = &[
 const ENDINGS: &[&str] = &[
     "다", "고", "며", "면", "면서", "지", "지만", "지요", "죠", "자", "니", "니까", "냐", "네", "네요", "던", "든", "든지", "거나",
     "라", "라서", "라면", "라며", "라던", "어서", "어도", "어야", "여서", "여도", "여야", "므로", "더라도", "려면", "다만",
-    "기", "기에", "구나", "군요", "야", "라니",
+    "기", "기에", "긴", "구나", "군요", "야", "라니", "거든", "잖아",
 ];
 
 /// A clipped start of a document's first paragraph of text, for a one-line description.

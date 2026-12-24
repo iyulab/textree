@@ -1024,11 +1024,11 @@ fn a_hangul_name_is_known_with_what_is_joined_to_it() {
             .any(|l| l.path == format!("a/{name}.md"))
     };
     let closed = "은 이 을 의 에 에서 에게 과 으로 도 만 뿐 까지 부터 보다 처럼 마다 대로 만큼 마저 조차 밖에 하고 이랑 \
-        이나 이나마 이라도 이든지 이야말로 으로서 으로써 에게서 에서는 에서부터는 까지도 만으로도 에다가 뿐만";
+        이나 이나마 이라도 이든지 이야말로 으로서 으로써 에게서 에서는 에서부터는 까지도 만으로도 에다가 뿐만 끼리 엔 에선 에겐 한텐 까진 부턴 보단 만으론 으론 으로선";
     let open = "는 가 를 의 에 에서 에게 와 로 도 만 뿐 까지 부터 보다 처럼 마다 대로 만큼 마저 조차 밖에 하고 랑 \
-        나 나마 라도 든지 야말로 로서 로써 에게서 에서는 에서부터는 까지도 만으로도 에다가 뿐만";
-    let copula = "다 고 며 면 면서 지 지만 자 니 니까 냐 던 든지 거나 라 라서 라면 라고 라는 라며 어서 어도 어야 므로 더라도";
-    let contracted = "인 인데 인지 인가 일까 일지 임 입니다 입니까 뿐이다 까지다";
+        나 나마 라도 든지 야말로 로서 로써 에게서 에서는 에서부터는 까지도 만으로도 에다가 뿐만 끼리 엔 에선 에겐 한텐 까진 부턴 보단 만으론 론 로선";
+    let copula = "다 고 며 면 면서 지 지만 니 니까 냐 던 든지 거나 라 라서 라면 라고 라는 라며 어서 어도 어야 므로 더라도";
+    let contracted = "인 인데 인지 인가 일까 일지 일수록 임 입니다 입니까 뿐이다 까지다";
     for name in ["흙", "텃밭"] {
         for tail in closed.split_whitespace() {
             assert!(knows(name, tail), "{name}{tail}");
@@ -1036,7 +1036,10 @@ fn a_hangul_name_is_known_with_what_is_joined_to_it() {
         for tail in copula.split_whitespace() {
             assert!(knows(name, &format!("이{tail}")), "{name}이{tail}");
         }
-        for tail in contracted.split_whitespace().chain(["이었다", "이에요"]) {
+        for tail in contracted
+            .split_whitespace()
+            .chain(["이었다", "이에요", "이자"])
+        {
             assert!(knows(name, tail), "{name}{tail}");
         }
     }
@@ -1048,6 +1051,7 @@ fn a_hangul_name_is_known_with_what_is_joined_to_it() {
     }
     assert!(
         knows("텃밭", "들은")
+            && knows("물주기", "등을")
             && knows("차", "들을")
             && knows("물주기", "요")
             && knows("흙", "일 것이다")
@@ -1062,6 +1066,7 @@ fn a_hangul_name_is_known_with_what_is_joined_to_it() {
         ("차", "례"),
         ("텃밭", "농사"),
         ("물주기", "표"),
+        ("물주기", "자"),
         ("물주기", "했다"),
     ] {
         assert!(!knows(name, tail), "{name}{tail}");
