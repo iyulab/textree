@@ -29,6 +29,7 @@
 //! | `plan` | `operation` (or `operations`, several written-text operations as one plan), `policy?` | the plan (a change set, format 2) |
 //! | `follow` | `plan`, `links` (`[{path, heading?}]`) | `{links: [{link, fate, to?}]}` — where links from outside the documents have to point once the plan is written; `fate` is `same`, `moved`, `heading_gone`, `gone` or `unknown` |
 //! | `apply` | `plan`, `keep?`, `max_touched?`, `max_bytes?` | `{applied}` — the plan is written only if it is exactly what its operations give now; the others are as in `policy`, which a plan does not carry |
+//! | `show_plan` | `plan`, `max_tokens` | the plan when it fits, else what it does to which document, with `left_out` for what is missing; needs neither `root` nor `snapshot` |
 //!
 //! `apply` on a `snapshot` runs the same checks and writes nothing: its result also has `changes`
 //! ([`textree::StoreChanges`]), for the caller to commit in one transaction.
@@ -41,8 +42,8 @@ use serde_json::{json, Value};
 use textree::request::{applied_line, Failure, FailureKind};
 use textree::request::{check_received, received_plan};
 use textree::{
-    build_graph, look, Graph, NodeKind, Op, Place as Link, Plan, Policy, ReadPort, Snapshot,
-    StoredHierarchy,
+    build_graph, look, ChangeSet, Graph, NodeKind, Op, Place as Link, Plan, Policy, ReadPort,
+    Snapshot, StoredHierarchy,
 };
 use textree_folder::edit::{apply_outside, plan_changes};
 use textree_folder::FolderStore;
@@ -123,6 +124,10 @@ impl Place {
 fn handle(request: &str) -> Result<Value, Failure> {
     let request: Request =
         serde_json::from_str(request).map_err(|e| Failure::usage(format!("not a request: {e}")))?;
+    if request.op == "show_plan" {
+        let plan: ChangeSet = field(&request.args, "plan")?;
+        return Ok(look::shown(&plan, field(&request.args, "max_tokens")?)?);
+    }
     let place = match (request.root, request.snapshot) {
         (Some(root), None) => Place::Folder(FolderStore::open(root).map_err(Failure::usage)?),
         (None, Some(given)) => Place::Given(given),

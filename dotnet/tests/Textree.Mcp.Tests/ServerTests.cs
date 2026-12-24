@@ -353,6 +353,31 @@ public sealed class ServerTests
     }
 
     [Fact]
+    public async Task A_large_plan_is_shown_without_its_texts_and_applied_whole()
+    {
+        using var s = Folder();
+        for (var i = 0; i < 300; i++)
+        {
+            s.File($"many/note-{i}.md", $"# Note {i}\n");
+        }
+        await using var client = await Start(s);
+        var text = "# Long\n\n" + string.Concat(Enumerable.Range(0, 400).Select(i => $"Line {i} of a long text.\n"));
+        var plan = await Call(client, "add_document", new { path = "many/long.md", content = text });
+        Assert.True(Text(plan).Length < 1000, Text(plan));
+        var shown = JsonNode.Parse(Text(plan))!.AsObject();
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"path":"many/long.md","note":"new document, 402 lines"}]"""), shown["creates"]));
+        Assert.Equal(1, (int)shown["left_out"]!["texts"]!);
+        Assert.True((int)shown["left_out"]!["reads"]! >= 300);
+
+        // What was shown is not a plan to apply; the plan kept under its id is.
+        var refused = await Call(client, "apply_plan", new { plan = shown.DeepClone() });
+        Assert.True(refused.IsError);
+        Assert.Equal("error: this plan was shortened (left_out); give its plan_id\n", Text(refused));
+        Assert.NotEqual(true, (await Call(client, "apply_plan", new { plan_id = PlanId(plan) })).IsError);
+        Assert.Equal(text, s.Read("many/long.md"));
+    }
+
+    [Fact]
     public async Task The_host_limits_a_change_and_no_tool_has_an_argument_for_it()
     {
         using var s = Folder();

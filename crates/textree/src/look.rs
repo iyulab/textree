@@ -19,6 +19,7 @@ mod prepare;
 mod related;
 mod review;
 pub(crate) mod sections;
+mod shown;
 pub mod size;
 mod tree;
 mod words;
@@ -30,6 +31,7 @@ pub use page::{read, OutlineEntry, Page, PageRequest};
 pub use prepare::{prepare, Named, Paragraph, Place, Prepared, Similar, Standing, Where};
 pub use related::{related, Reason, Related, RelatedItem, RelatedRequest};
 pub use review::{review, Deep, Left, Long, Repeated, Review, ReviewRequest, Wide, MEASURES};
+pub use shown::shown;
 pub use tree::{tree, TreeNode, TreeRequest};
 
 /// Why a look-up gave no answer.

@@ -8,7 +8,7 @@ namespace Textree.Mcp;
 
 /// <summary>
 /// The tools. Each carries an engine result as it is. What a tool reads goes out once, as text, and stays within
-/// its <c>max_tokens</c>; a plan is also structured content. Refusals and usage errors are tool results with
+/// its <c>max_tokens</c>; a plan is also structured content, and shortened when it is large. Refusals and usage errors are tool results with
 /// <c>isError</c> and the text the command line prints for the same input.
 /// </summary>
 internal sealed class Tools(DocumentTree folder, Plans plans)
@@ -19,7 +19,7 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         "Answers stay within max_tokens (an estimate) and say what is left and how to get it: ask for the part you need rather than for everything. " +
         "To add something, call prepare with the new text first: it tells what is already there, what differs, and where it could go. " +
         "To change the folder, call a planning tool (plan_changes for several writes at once, or move, delete, split, merge, add_document, replace_document, edit_section): each returns a plan and writes nothing. " +
-        "Then call apply_plan with the plan_id the plan starts with; it is the only tool that writes. " +
+        "Then call apply_plan with the plan_id the plan starts with; it is the only tool that writes. A large plan is shown without its texts; left_out says what is missing, and it is applied whole all the same. " +
         "Links between documents are kept working: a plan rewrites the links a change would break, and a change that cannot keep them is refused with the reason. " +
         "A refusal marked [keep] names what is to be left as it is: leave it, and do not put the change elsewhere to get around it. " +
         "A plan is refused if the folder changed since it was made — make it again. " +
@@ -168,7 +168,7 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
     [Description("Writes a plan. Give the plan_id it starts with, or the plan itself, unchanged. It is written only if nothing it read has changed and it is exactly what its operations give on the folder now; otherwise it is refused and nothing is written. Applying the same plan twice changes nothing the second time.")]
     public async Task<CallToolResult> ApplyPlan(
         [Description("The plan_id a planning tool gave. It holds while the server runs, for the most recent plans.")] string? plan_id = null,
-        [Description("The plan object, exactly as a planning tool returned it, when there is no plan_id.")] JsonElement? plan = null,
+        [Description("The plan object, exactly as a planning tool returned it whole.")] JsonElement? plan = null,
         CancellationToken cancellationToken = default)
     {
         if ((plan_id is null) == (plan is null))
@@ -177,7 +177,12 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         }
         if (plan_id is null)
         {
-            return Result(await folder.ApplyAsync(Plans.WithoutId(JsonNode.Parse(plan!.Value.GetRawText())!), cancellationToken));
+            var given = JsonNode.Parse(plan!.Value.GetRawText())!;
+            if (Plans.IsShortened(given))
+            {
+                return Error("error: this plan was shortened (left_out); give its plan_id\n");
+            }
+            return Result(await folder.ApplyAsync(Plans.WithoutId(given), cancellationToken));
         }
         return await plans.Find(plan_id, cancellationToken) is { } kept
             ? Result(await folder.ApplyAsync(kept, cancellationToken))
@@ -189,14 +194,10 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
     private Task<CallToolResult> Plan(JsonObject operation, bool breakLinks, CancellationToken cancellationToken) =>
         Planned(folder.Plan(operation, new JsonObject { ["break_links"] = breakLinks }), cancellationToken);
 
-    /// <summary>A plan as the engine made it, led by the id it is kept under.</summary>
+    /// <summary>A plan led by the id it is kept under.</summary>
     private async Task<CallToolResult> Planned(EngineResult result, CancellationToken cancellationToken)
     {
-        if (result.Value is JsonObject plan)
-        {
-            await plans.Keep(plan, cancellationToken);
-        }
-        return Result(result);
+        return Result(result.Value is JsonObject plan ? new EngineResult(await plans.Keep(plan, cancellationToken), null) : result);
     }
 
     /// <summary>What was read, once: structured content would send it a second time.</summary>

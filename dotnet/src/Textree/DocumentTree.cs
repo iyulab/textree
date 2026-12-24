@@ -134,6 +134,13 @@ public abstract class DocumentTree
         Call("follow", new JsonObject { ["plan"] = plan.DeepClone(), ["links"] = links.DeepClone() });
 
     /// <summary>
+    /// A plan for a reader with little room: the plan itself when it fits, else what it does to which document, without
+    /// the texts and the documents it read; <c>left_out</c> then says what is missing. A shortened plan cannot be applied.
+    /// </summary>
+    public static EngineResult ShowPlan(JsonNode plan, long maxTokens) =>
+        Send($"{{\"op\":\"show_plan\",\"args\":{new JsonObject { ["plan"] = plan.DeepClone(), ["max_tokens"] = maxTokens }.ToJsonString()}}}");
+
+    /// <summary>
     /// Writes a plan, only if nothing it read has changed and it is exactly what its operations
     /// give on the documents now.
     /// </summary>
@@ -186,9 +193,11 @@ public abstract class DocumentTree
 
     private JsonArray KeepJson() => new([.. Keep.Select(path => (JsonNode?)path)]);
 
-    private protected EngineResult Call(string op, JsonObject? args)
+    private protected EngineResult Call(string op, JsonObject? args) =>
+        Send($"{{\"op\":\"{op}\",{Place},\"args\":{(args ?? new JsonObject()).ToJsonString()}}}");
+
+    private static EngineResult Send(string request)
     {
-        var request = $"{{\"op\":\"{op}\",{Place},\"args\":{(args ?? new JsonObject()).ToJsonString()}}}";
         var response = JsonNode.Parse(Native.Call(request))!;
         if (response["ok"]?.GetValue<bool>() == true)
         {

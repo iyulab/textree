@@ -20,11 +20,12 @@ internal sealed class IngestTool(Ingester ingester, Plans plans)
         CancellationToken cancellationToken = default)
     {
         var result = await ingester.IngestAsync(new IngestRequest(text, title, source), null, cancellationToken);
+        var answer = JsonNode.Parse(Json.Write(result))!;
         if (result.Plan is JsonObject plan)
         {
-            await plans.Keep(plan, cancellationToken);
+            answer["plan"] = await plans.Keep(plan, cancellationToken);
         }
-        var json = Json.Write(result);
+        var json = Json.Write(answer);
         return new CallToolResult
         {
             Content = [new TextContentBlock { Text = json }],

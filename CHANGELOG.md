@@ -19,8 +19,14 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   touch or rewrite. `apply` in the C interface takes `max_touched` and `max_bytes`. The limits are checked when a plan is made
   and again when it is applied.
 
+- `look::shown`, `show_plan` in the C interface and `DocumentTree.ShowPlan` give a plan for a reader with little room.
+
 ### Changed
 
+- **Breaking:** a planning tool and `ingest` show a plan of more than about 3,000 estimated tokens shortened: what it does to
+  which document, without the texts, the operations and the documents it read, and `left_out` says what is missing. A plan names every
+  document it read, so in a folder of several hundred documents a one-line change was more than clients show a model.
+  Apply it by its `plan_id`; the command line and the bindings give plans whole.
 - **Breaking:** the planning tools have no arguments `max_touched` and `max_bytes` any more; the host sets the limits (above).
 - **Breaking:** the `plan_id` of a planning tool, and of `ingest`, is the first field of the plan; there is no second text
   block for it. A client that shows its model only structured content left the id out before. `apply_plan` takes the plan

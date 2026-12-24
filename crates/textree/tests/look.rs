@@ -1,10 +1,10 @@
 //! Looking things up: what is found, what fits, and what is said about the rest.
 
 use textree::look::{
-    broken, find, prepare, read, related, review, size, tree, BrokenRequest, LookError,
+    broken, find, prepare, read, related, review, shown, size, tree, BrokenRequest, LookError,
     PageRequest, Query, RelatedRequest, ReviewRequest, Standing, TreeNode, TreeRequest, MIN_TOKENS,
 };
-use textree::{MemoryStore, NodeKind, Snapshot};
+use textree::{MemoryStore, NodeKind, Op, Policy, Snapshot};
 use unicode_normalization::UnicodeNormalization;
 
 fn garden() -> Snapshot {
@@ -755,6 +755,61 @@ fn a_review_says_how_many_documents_it_could_not_read() {
     let r = review(&s, &measured(500)).unwrap();
     assert_eq!((r.unreadable, r.long.unwrap().len()), (1, 1));
     assert_eq!(r.wide.unwrap()[0].children, 2);
+}
+
+#[test]
+fn a_plan_that_does_not_fit_is_shown_by_what_it_does() {
+    let mut store = MemoryStore::new().with_file("old/hub.md", "# Hub\n");
+    for i in 0..200 {
+        store = store.with_file(
+            &format!("notes/n{i:03}.md"),
+            format!("# N{i}\n\nSee [hub](../old/hub.md).\n"),
+        );
+    }
+    let s = Snapshot::read(&store);
+    let plan = |op: Op| {
+        textree::request::plan(&s, &[op], &Policy::default())
+            .unwrap()
+            .changes
+    };
+    let moved = plan(Op::Move {
+        from: "old/hub.md".into(),
+        to: "new/centre.md".into(),
+    });
+    let whole = serde_json::to_value(&moved).unwrap();
+    assert_eq!(shown(&moved, 1_000_000).unwrap(), whole);
+
+    for room in [MIN_TOKENS, 1000, 3000] {
+        let short = shown(&moved, room).unwrap();
+        assert!(
+            json_tokens(&short) <= room,
+            "{room}: {}",
+            json_tokens(&short)
+        );
+        assert_eq!(short["moves"], whole["moves"]);
+        // Every list says how much of it is missing, and nothing else is missing.
+        for name in ["writes", "rewrites"] {
+            let listed = short[name].as_array().unwrap().len();
+            let left = short["left_out"][name].as_u64().unwrap_or(0) as usize;
+            assert_eq!(listed + left, whole[name].as_array().unwrap().len());
+        }
+        assert_eq!(short["left_out"]["reads"], 201);
+        assert_eq!(short["left_out"]["texts"], 200);
+        assert!(short.get("ops").is_none() && !short.to_string().contains("content"));
+    }
+    assert!(shown(&moved, 10).is_err());
+
+    let added = plan(Op::Add {
+        path: "notes/long.md".into(),
+        content: format!("# Long\n\nSee [[nowhere]].\n\n{}", "word ".repeat(9000)),
+    });
+    let short = shown(&added, 1000).unwrap();
+    assert_eq!(
+        short["new_broken"],
+        serde_json::to_value(&added.new_broken).unwrap()
+    );
+    assert_eq!(short["creates"][0]["path"], "notes/long.md");
+    assert!(json_tokens(&short) < 300);
 }
 
 #[test]
