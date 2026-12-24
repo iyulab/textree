@@ -74,6 +74,8 @@ and has its plan checked. [`skills/textree/SKILL.md`](skills/textree/SKILL.md) t
 any size can be read. Models count tokens each in their own way: the number is an
 estimate that mostly comes out high; text dense with HTML can take a few percent more than estimated.
 Finding goes by words, not by meaning, and keeps no index.
+A plan is shown the same way: a large one comes without its texts, says what was left out, and is applied whole by its
+`plan_id`.
 
 **What is settled stays.** A caller can name documents and folders to leave as they are (`--keep`, `DocumentTree.Keep`). A
 change to one is refused when it is planned and again when it is applied; links in them still follow what moves elsewhere.
