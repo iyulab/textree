@@ -19,7 +19,7 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         "Answers stay within max_tokens (an estimate) and say what is left and how to get it: ask for the part you need rather than for everything. " +
         "To add something, call prepare with the new text first: it tells what is already there, what differs, and where it could go. " +
         "To change the folder, call a planning tool (plan_changes for several writes at once, or move, delete, split, merge, add_document, replace_document, edit_section): each returns a plan and writes nothing. " +
-        "Then call apply_plan with the plan_id that came with it; it is the only tool that writes. " +
+        "Then call apply_plan with the plan_id the plan starts with; it is the only tool that writes. " +
         "Links between documents are kept working: a plan rewrites the links a change would break, and a change that cannot keep them is refused with the reason. " +
         "A refusal marked [keep] names what is to be left as it is: leave it, and do not put the change elsewhere to get around it. " +
         "A plan is refused if the folder changed since it was made — make it again. " +
@@ -77,7 +77,7 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         => Text(folder.Broken(max_tokens, path, skip));
 
     [McpServerTool(Name = "prepare", Title = "Material for a new text", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What the knowledge folder already holds about a new text, to decide where it goes and whether it is needed. known lists paragraphs that are there (standing present, with the place) or nearly there (standing similar, with the words only the new text has and the words only the one there has: a single differing word can be news). new numbers the paragraphs nothing like which was found by words; the same thing may still be there in other words, so look at sections. sections and folders are where it is closest to; links are documents the text names; tags are tags in use that fit. Nothing is decided or written.")]
+    [Description("What the knowledge folder already holds about a new text, to decide where it goes and whether it is needed. known lists paragraphs that are there (standing present, with the place) or nearly there (standing similar, with the words only the new text has and the words only the one there has: a single differing word can be news). new numbers the paragraphs nothing like which was found by words; the same thing may still be there in other words, so look at sections. sections and folders are where it is closest to; links are documents the text names by their title, file name or an alias, with the link to write there; tags are tags in use that fit. Nothing is decided or written.")]
     public CallToolResult Prepare(
         [Description("The new text, in Markdown.")] string text,
         [Description(Room)] long max_tokens = 4000)
@@ -103,60 +103,48 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
     public Task<CallToolResult> Move(
         [Description("What to move, relative to the knowledge folder.")] string from,
         [Description("Its new full path, relative to the knowledge folder.")] string to,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Plan(new JsonObject { ["op"] = "move", ["from"] = from, ["to"] = to }, false, max_touched, max_bytes, cancellationToken);
+        => Plan(new JsonObject { ["op"] = "move", ["from"] = from, ["to"] = to }, false, cancellationToken);
 
     [McpServerTool(Name = "delete", Title = "Plan a delete", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Plans deleting a document, an asset or a folder with everything in it. Refused while other documents link to it, unless break_links is true. Returns the plan; nothing is written until apply_plan.")]
     public Task<CallToolResult> Delete(
         [Description("What to delete, relative to the knowledge folder.")] string path,
         [Description("Allow links to the deleted things to be left pointing at nothing.")] bool break_links = false,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Plan(new JsonObject { ["op"] = "delete", ["path"] = path }, break_links, max_touched, max_bytes, cancellationToken);
+        => Plan(new JsonObject { ["op"] = "delete", ["path"] = path }, break_links, cancellationToken);
 
     [McpServerTool(Name = "split", Title = "Plan a split", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Plans splitting a document at its headings of one level: it becomes a folder whose own document keeps the text before the first such heading and a list of links, and each section becomes a document. Links that named a section follow it. Returns the plan; nothing is written until apply_plan.")]
     public Task<CallToolResult> Split(
         [Description("The document to split, relative to the knowledge folder.")] string path,
         [Description("The heading level to split at (1-6, default 2).")] long level = 2,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Plan(new JsonObject { ["op"] = "split", ["path"] = path, ["level"] = level }, false, max_touched, max_bytes, cancellationToken);
+        => Plan(new JsonObject { ["op"] = "split", ["path"] = path, ["level"] = level }, false, cancellationToken);
 
     [McpServerTool(Name = "merge", Title = "Plan a merge", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Plans merging documents into another one: each becomes a section of it (its headings one level lower) and is removed. Links to them follow to their sections. Returns the plan; nothing is written until apply_plan.")]
     public Task<CallToolResult> Merge(
         [Description("The document that receives the others.")] string into,
         [Description("The documents to merge in, in the order of their sections.")] string[] from,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Plan(new JsonObject { ["op"] = "merge", ["into"] = into, ["from"] = new JsonArray(from.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray()) }, false, max_touched, max_bytes, cancellationToken);
+        => Plan(new JsonObject { ["op"] = "merge", ["into"] = into, ["from"] = new JsonArray(from.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray()) }, false, cancellationToken);
 
     [McpServerTool(Name = "add_document", Title = "Plan a new document", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Plans adding a new document with this Markdown text (never over an existing one). If its name would take over another document's name links, those links are rewritten to keep their meaning. Links in the new text that do not resolve are allowed and listed in new_broken. Returns the plan; nothing is written until apply_plan.")]
     public Task<CallToolResult> AddDocument(
         [Description("The new document, relative to the knowledge folder, ending in .md.")] string path,
         [Description("Its Markdown text.")] string content,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Plan(new JsonObject { ["op"] = "add", ["path"] = path, ["content"] = content }, false, max_touched, max_bytes, cancellationToken);
+        => Plan(new JsonObject { ["op"] = "add", ["path"] = path, ["content"] = content }, false, cancellationToken);
 
     [McpServerTool(Name = "replace_document", Title = "Plan new text for a document", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Plans replacing the whole text of a document. Links from other documents keep working; a new text that drops a heading another document links to is refused. Documents left with no links to them are listed in orphaned. Returns the plan; nothing is written until apply_plan.")]
     public Task<CallToolResult> ReplaceDocument(
         [Description("The document, relative to the knowledge folder.")] string path,
         [Description("Its new Markdown text.")] string content,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Plan(new JsonObject { ["op"] = "replace", ["path"] = path, ["content"] = content }, false, max_touched, max_bytes, cancellationToken);
+        => Plan(new JsonObject { ["op"] = "replace", ["path"] = path, ["content"] = content }, false, cancellationToken);
 
     [McpServerTool(Name = "edit_section", Title = "Plan new text for a section", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Plans replacing the body of one section of a document: the text under the heading, up to the next heading of the same or a higher level. The heading line and everything outside the section stay as they are. A new body that drops a heading another document links to is refused. Returns the plan; nothing is written until apply_plan.")]
@@ -164,24 +152,20 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         [Description("The document, relative to the knowledge folder.")] string path,
         [Description("The section's heading text, as written (without the # marks).")] string heading,
         [Description("The section's new body in Markdown (without its heading line).")] string content,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Plan(new JsonObject { ["op"] = "edit_section", ["path"] = path, ["heading"] = heading, ["content"] = content }, false, max_touched, max_bytes, cancellationToken);
+        => Plan(new JsonObject { ["op"] = "edit_section", ["path"] = path, ["heading"] = heading, ["content"] = content }, false, cancellationToken);
 
     [McpServerTool(Name = "plan_changes", Title = "Plan several writes as one change", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Plans several writes as one change that is applied whole or not at all. Each operation is on a different document and is one of {op: \"add\", path, content}, {op: \"replace\", path, content}, {op: \"append\", path, content} (adds text at the end of a document) and {op: \"edit_section\", path, heading, content} (a new body for one section). They are checked together, so a new document can be linked from another one in the same plan. Returns the plan; nothing is written until apply_plan.")]
     public Task<CallToolResult> PlanChanges(
         [Description("The operations, in order.")] JsonElement[] operations,
-        [Description("Refuse a change that would touch more than this many nodes.")] long? max_touched = null,
-        [Description("Refuse a change that would rewrite more than this many bytes of links.")] long? max_bytes = null,
         CancellationToken cancellationToken = default)
-        => Planned(folder.PlanMany(new JsonArray(operations.Select(o => JsonNode.Parse(o.GetRawText())).ToArray()), Policy(false, max_touched, max_bytes)), cancellationToken);
+        => Planned(folder.PlanMany(new JsonArray(operations.Select(o => JsonNode.Parse(o.GetRawText())).ToArray())), cancellationToken);
 
     // ---- writing --------------------------------------------------------------------------------
 
     [McpServerTool(Name = "apply_plan", Title = "Apply a plan", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Writes a plan. Give the plan_id that came with it, or the plan itself, unchanged. It is written only if nothing it read has changed and it is exactly what its operations give on the folder now; otherwise it is refused and nothing is written. Applying the same plan twice changes nothing the second time.")]
+    [Description("Writes a plan. Give the plan_id it starts with, or the plan itself, unchanged. It is written only if nothing it read has changed and it is exactly what its operations give on the folder now; otherwise it is refused and nothing is written. Applying the same plan twice changes nothing the second time.")]
     public async Task<CallToolResult> ApplyPlan(
         [Description("The plan_id a planning tool gave. It holds while the server runs, for the most recent plans.")] string? plan_id = null,
         [Description("The plan object, exactly as a planning tool returned it, when there is no plan_id.")] JsonElement? plan = null,
@@ -193,7 +177,7 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         }
         if (plan_id is null)
         {
-            return Result(await folder.ApplyAsync(JsonNode.Parse(plan!.Value.GetRawText())!, cancellationToken));
+            return Result(await folder.ApplyAsync(Plans.WithoutId(JsonNode.Parse(plan!.Value.GetRawText())!), cancellationToken));
         }
         return await plans.Find(plan_id, cancellationToken) is { } kept
             ? Result(await folder.ApplyAsync(kept, cancellationToken))
@@ -202,25 +186,17 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
 
     // ---- helpers --------------------------------------------------------------------------------
 
-    private Task<CallToolResult> Plan(JsonObject operation, bool breakLinks, long? maxTouched, long? maxBytes, CancellationToken cancellationToken) =>
-        Planned(folder.Plan(operation, Policy(breakLinks, maxTouched, maxBytes)), cancellationToken);
+    private Task<CallToolResult> Plan(JsonObject operation, bool breakLinks, CancellationToken cancellationToken) =>
+        Planned(folder.Plan(operation, new JsonObject { ["break_links"] = breakLinks }), cancellationToken);
 
-    private static JsonObject Policy(bool breakLinks, long? maxTouched, long? maxBytes) => new()
-    {
-        ["break_links"] = breakLinks,
-        ["max_touched"] = maxTouched,
-        ["max_bytes"] = maxBytes,
-    };
-
-    /// <summary>A plan as the engine made it, and after it the id it is kept under.</summary>
+    /// <summary>A plan as the engine made it, led by the id it is kept under.</summary>
     private async Task<CallToolResult> Planned(EngineResult result, CancellationToken cancellationToken)
     {
-        var answer = Result(result);
-        if (result.Value is { } plan)
+        if (result.Value is JsonObject plan)
         {
-            answer.Content.Add(await plans.Keep(plan, cancellationToken));
+            await plans.Keep(plan, cancellationToken);
         }
-        return answer;
+        return Result(result);
     }
 
     /// <summary>What was read, once: structured content would send it a second time.</summary>

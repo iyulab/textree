@@ -64,8 +64,8 @@ pub struct Policy {
 
 /// What a plan records of the policy it was made under: the permissions it needs. Limits
 /// (`max_touched`, `max_bytes`) and what to `keep` only decide whether a plan is made, so a plan
-/// does not carry them — what it carries can all be checked by planning again. What to keep may be
-/// another list by the time a plan is applied, so it is given again then ([`crate::recheck`]).
+/// does not carry them — what it carries can all be checked by planning again. They may be others by
+/// the time a plan is applied, so they are given again then ([`crate::recheck`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Permissions {
     /// The plan leaves a link broken, which the policy allowed.

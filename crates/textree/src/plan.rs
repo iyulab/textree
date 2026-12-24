@@ -438,8 +438,8 @@ pub enum RecheckError {
     NoOperations,
     /// The plan is not what its operations give on this hierarchy.
     NotMatching,
-    /// The plan would change something that is to be left as it is.
-    Kept(Vec<Violation>),
+    /// The plan would change something that is to be left as it is, or more than the limits allow.
+    NotAllowed(Vec<Violation>),
     /// A path to keep is not a path inside the root.
     Usage(String),
 }
@@ -456,7 +456,7 @@ impl std::fmt::Display for RecheckError {
                 f,
                 "refused [plan]: the plan does not match what its operations produce on this folder"
             ),
-            RecheckError::Kept(violations) => {
+            RecheckError::NotAllowed(violations) => {
                 let lines: Vec<String> = violations.iter().map(ToString::to_string).collect();
                 f.write_str(&lines.join("\n"))
             }
@@ -470,17 +470,18 @@ impl std::fmt::Display for RecheckError {
 /// planned again here, give exactly this plan. Only a plan the engine itself would make now is
 /// returned, so nothing is written that the engine did not work out from the current state.
 ///
-/// `keep` is what to leave as it is now ([`Policy::keep`]), whatever it was when the plan was made.
+/// `host` is what is allowed now, whatever it was when the plan was made: what to keep
+/// ([`Policy::keep`]) and the limits. Whether links may break is read from the plan instead.
 pub fn recheck(
     snapshot: &Snapshot,
     changes: &ChangeSet,
-    keep: &[String],
+    host: &Policy,
 ) -> Result<Plan, RecheckError> {
-    let kept = |e: PlanError| match e {
+    let refused = |e: PlanError| match e {
         PlanError::Usage(message) => RecheckError::Usage(message),
-        PlanError::Refused(violations) => RecheckError::Kept(violations),
+        PlanError::Refused(violations) => RecheckError::NotAllowed(violations),
     };
-    let keep = Keep::new(keep).map_err(kept)?;
+    let keep = Keep::new(&host.keep).map_err(refused)?;
     let stale = crate::change::stale_paths(&snapshot.nodes, changes);
     if !stale.is_empty() {
         return Err(RecheckError::Stale(stale));
@@ -494,8 +495,16 @@ pub fn recheck(
     };
     match plan_many(snapshot, &changes.ops, &policy) {
         Ok(planned) if planned.changes == *changes => {
-            refuse(keep.against(snapshot, &changes.ops)).map_err(kept)?;
-            refuse(keep.against_changes(changes)).map_err(kept)?;
+            refuse(keep.against(snapshot, &changes.ops)).map_err(refused)?;
+            refuse(keep.against_changes(changes)).map_err(refused)?;
+            if host.max_touched.is_some() || host.max_changed_bytes.is_some() {
+                let limited = Policy {
+                    max_touched: host.max_touched,
+                    max_changed_bytes: host.max_changed_bytes,
+                    ..policy
+                };
+                plan_many(snapshot, &changes.ops, &limited).map_err(refused)?;
+            }
             Ok(planned)
         }
         _ => Err(RecheckError::NotMatching),

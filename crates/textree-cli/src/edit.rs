@@ -148,7 +148,16 @@ pub fn apply_saved(folder: &str, plan_file: &str, keep: &[String]) -> ExitCode {
         Ok(both) => both,
         Err(code) => return code,
     };
-    match apply_outside(&store, &received, keep, &format!("{plan_file}: not a plan")) {
+    let host = Policy {
+        keep: keep.to_vec(),
+        ..Policy::default()
+    };
+    match apply_outside(
+        &store,
+        &received,
+        &host,
+        &format!("{plan_file}: not a plan"),
+    ) {
         Ok(planned) => {
             println!("{}", applied_line(&planned.changes));
             ExitCode::SUCCESS

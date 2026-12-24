@@ -48,6 +48,8 @@ An agent that speaks MCP can work on one folder through a stdio server (needs th
 
 ```sh
 dotnet run --project dotnet/src/Textree.Mcp.Server -- --root path/to/notes
+# with limits: a change that touches more documents, or rewrites more bytes of links, is refused
+dotnet run --project dotnet/src/Textree.Mcp.Server -- --root path/to/notes --max-touched 50 --max-bytes 20000
 # with ingest: any OpenAI-compatible chat endpoint; the key, if it needs one, in TEXTREE_LLM_KEY
 dotnet run --project dotnet/src/Textree.Mcp.Server -- --root path/to/notes --llm-endpoint http://127.0.0.1:8080/v1 --llm-model <name>
 ```

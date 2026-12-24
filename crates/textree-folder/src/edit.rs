@@ -49,16 +49,16 @@ pub fn commit_planned(store: &FolderStore, planned: &Plan) -> Result<(), Failure
 
 /// Writes a plan that came from outside (a saved file, an agent) as the JSON it came in, when
 /// [`check_received`] finds nothing wrong with it. `what` names the plan in a message that says it
-/// is not one, and `keep` is what to leave as it is ([`Policy::keep`]).
+/// is not one, and `host` is what is allowed now ([`textree::recheck`]).
 pub fn apply_outside(
     store: &FolderStore,
     received: &Value,
-    keep: &[String],
+    host: &Policy,
     what: &str,
 ) -> Result<Plan, Failure> {
     let changes = received_plan(received, what)?;
     store.preflight(&changes).map_err(Failure::from)?;
-    let planned = check_received(&Snapshot::read(store), &changes, received, keep)?;
+    let planned = check_received(&Snapshot::read(store), &changes, received, host)?;
     commit_planned(store, &planned)?;
     Ok(planned)
 }

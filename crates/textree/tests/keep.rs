@@ -154,12 +154,11 @@ fn a_path_that_could_not_name_anything_is_an_error() {
 #[test]
 fn a_plan_does_not_carry_what_is_kept_and_is_held_to_it_again() {
     let snap = snapshot();
-    let kept = |paths: &[&str]| keep(paths).keep;
     let made = plan(&snap, &mv("c.md", "d.md"), &keep(&["b.md"])).unwrap();
     let free = plan(&snap, &mv("c.md", "d.md"), &Policy::default()).unwrap();
     assert_eq!(made.changes, free.changes);
-    assert!(recheck(&snap, &made.changes, &kept(&["b.md"])).is_ok());
-    let late = recheck(&snap, &made.changes, &kept(&["c.md"])).unwrap_err();
+    assert!(recheck(&snap, &made.changes, &keep(&["b.md"])).is_ok());
+    let late = recheck(&snap, &made.changes, &keep(&["c.md"])).unwrap_err();
     assert_eq!(
         late.to_string(),
         "refused [keep] c.md: is to be left as it is"
@@ -171,11 +170,25 @@ fn a_plan_does_not_carry_what_is_kept_and_is_held_to_it_again() {
     let split = plan(&snap, &split, &Policy::default()).unwrap();
     let folder = split.changes.creates[0].path.rsplit_once('/').unwrap().0;
     assert!(matches!(
-        recheck(&snap, &split.changes, &kept(&[folder])),
-        Err(RecheckError::Kept(_))
+        recheck(&snap, &split.changes, &keep(&[folder])),
+        Err(RecheckError::NotAllowed(_))
     ));
     assert!(matches!(
-        recheck(&snap, &made.changes, &kept(&["../c.md"])),
+        recheck(&snap, &made.changes, &keep(&["../c.md"])),
         Err(RecheckError::Usage(_))
     ));
+}
+
+#[test]
+fn a_plan_is_held_to_the_limits_of_the_host_when_it_is_applied() {
+    let snap = snapshot();
+    let made = plan(&snap, &mv("c.md", "d.md"), &Policy::default()).unwrap();
+    let limit = |max_touched| Policy {
+        max_touched,
+        ..Policy::default()
+    };
+    assert!(recheck(&snap, &made.changes, &limit(Some(99))).is_ok());
+    let over = recheck(&snap, &made.changes, &limit(Some(0))).unwrap_err();
+    assert!(over.to_string().starts_with("refused [I4] "), "{over}");
+    assert!(over.to_string().ends_with("the limit is 0"), "{over}");
 }

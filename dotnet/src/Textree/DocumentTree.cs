@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace Textree;
@@ -101,15 +102,24 @@ public abstract class DocumentTree
     public IReadOnlyList<string> Keep { get; set; } = [];
 
     /// <summary>
+    /// The most nodes one change may touch: what it names and the documents it writes. A larger one is refused — when it
+    /// is planned, and again when it is applied. No limit by default.
+    /// </summary>
+    public long? MaxTouched { get; set; }
+
+    /// <summary>The most bytes of link text one change may rewrite, held to like <see cref="MaxTouched"/>.</summary>
+    public long? MaxBytes { get; set; }
+
+    /// <summary>
     /// Plans several operations that write the text of documents (add, replace, append,
     /// edit_section — each on a different document) as one change. Writes nothing.
     /// </summary>
     public EngineResult PlanMany(JsonArray operations, JsonNode? policy = null) =>
-        Call("plan", new JsonObject { ["operations"] = operations.DeepClone(), ["policy"] = WithKeep(policy) });
+        Call("plan", new JsonObject { ["operations"] = operations.DeepClone(), ["policy"] = Held(policy) });
 
     /// <summary>Plans an operation (<c>{"op": "move", ...}</c>). Writes nothing.</summary>
     public EngineResult Plan(JsonNode operation, JsonNode? policy = null) =>
-        Call("plan", new JsonObject { ["operation"] = operation.DeepClone(), ["policy"] = WithKeep(policy) });
+        Call("plan", new JsonObject { ["operation"] = operation.DeepClone(), ["policy"] = Held(policy) });
 
     /// <summary>
     /// Where links from outside these documents — kept in another place, or published — have to point once a plan is
@@ -134,17 +144,23 @@ public abstract class DocumentTree
 
     /// <summary>Has the engine check a plan that is to be applied.</summary>
     private protected EngineResult CallApply(JsonNode plan) =>
-        Call("apply", new JsonObject { ["plan"] = plan.DeepClone(), ["keep"] = KeepJson() });
+        Call("apply", new JsonObject { ["plan"] = plan.DeepClone(), ["keep"] = KeepJson(), ["max_touched"] = MaxTouched, ["max_bytes"] = MaxBytes });
 
-    /// <summary>The policy with <see cref="Keep"/> added to what it keeps itself.</summary>
-    private JsonNode? WithKeep(JsonNode? policy)
+    /// <summary>The policy with <see cref="Keep"/> added to what it keeps itself, and the lower of its limits and these.</summary>
+    private JsonNode? Held(JsonNode? policy)
     {
         var copy = policy?.DeepClone();
-        if (Keep.Count == 0 || copy is not (null or JsonObject))
+        if (copy is not (null or JsonObject))
         {
             return copy;
         }
         var all = copy as JsonObject ?? [];
+        Limit(all, "max_touched", MaxTouched);
+        Limit(all, "max_bytes", MaxBytes);
+        if (Keep.Count == 0)
+        {
+            return all;
+        }
         if (all["keep"] is not { } own)
         {
             all["keep"] = KeepJson();
@@ -157,6 +173,15 @@ public abstract class DocumentTree
             }
         }
         return all;
+    }
+
+    private static void Limit(JsonObject policy, string name, long? limit)
+    {
+        // A limit of its own that is not a number is left for the engine to turn down.
+        if (limit is { } most && (policy[name] is null || (long.TryParse(policy[name]!.ToJsonString(), NumberStyles.None, CultureInfo.InvariantCulture, out var own) && own > most)))
+        {
+            policy[name] = most;
+        }
     }
 
     private JsonArray KeepJson() => new([.. Keep.Select(path => (JsonNode?)path)]);

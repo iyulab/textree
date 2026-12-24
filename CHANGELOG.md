@@ -14,9 +14,18 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   resolved by them: `[[alias]]` is broken as before.
 - Each entry of `links` in `prepare` has `link`, what to write so that the text reads the same: `[[soil]]`,
   `[[tomato|Love apple]]`, or with the path where the file name alone is not enough.
+- `DocumentTree.MaxTouched` and `MaxBytes`, and `--max-touched` and `--max-bytes` of the MCP server, limit what one change may
+  touch or rewrite. `apply` in the C interface takes `max_touched` and `max_bytes`. The limits are checked when a plan is made
+  and again when it is applied.
 
 ### Changed
 
+- **Breaking:** the planning tools have no arguments `max_touched` and `max_bytes` any more; the host sets the limits (above).
+- **Breaking:** the `plan_id` of a planning tool, and of `ingest`, is the first field of the plan; there is no second text
+  block for it. A client that shows its model only structured content left the id out before. `apply_plan` takes the plan
+  with or without it.
+- **Breaking (Rust):** `recheck`, `request::check_received` and `textree_folder::edit::apply_outside` take a `Policy` — what the
+  host allows now: `keep` and the limits — in place of the paths to keep. `RecheckError::Kept` is `RecheckError::NotAllowed`.
 - `name` in `links` of `prepare` is the name as the text has it, not in lower case.
 
 ## [0.1.0-preview.2] - 2026-12-20

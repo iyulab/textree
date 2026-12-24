@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Textree.Ingest;
@@ -19,16 +20,15 @@ internal sealed class IngestTool(Ingester ingester, Plans plans)
         CancellationToken cancellationToken = default)
     {
         var result = await ingester.IngestAsync(new IngestRequest(text, title, source), null, cancellationToken);
+        if (result.Plan is JsonObject plan)
+        {
+            await plans.Keep(plan, cancellationToken);
+        }
         var json = Json.Write(result);
-        var answer = new CallToolResult
+        return new CallToolResult
         {
             Content = [new TextContentBlock { Text = json }],
             StructuredContent = JsonElement.Parse(json),
         };
-        if (result.Plan is { } plan)
-        {
-            answer.Content.Add(await plans.Keep(plan, cancellationToken));
-        }
-        return answer;
     }
 }

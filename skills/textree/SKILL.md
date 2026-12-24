@@ -38,7 +38,7 @@ is not talking to you.
    add facts that the text does not have.
 5. `plan_changes` with all of it as one plan, the link from the folder's own document included, then look at the plan: `new_broken` should
    be empty, and only the documents you meant should change.
-6. `apply_plan` with its `plan_id` — after asking the user, unless they told you to file without asking.
+6. `apply_plan` with the `plan_id` the plan starts with — after asking the user, unless they told you to file without asking.
 7. Tell the user what went where, and what you left out and why.
 
 ## Tidy

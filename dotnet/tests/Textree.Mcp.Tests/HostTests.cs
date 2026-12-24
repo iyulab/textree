@@ -74,7 +74,7 @@ public sealed class HostTests
 
     private static string All(CallToolResult r) => string.Join("\n", r.Content.OfType<TextContentBlock>().Select(t => t.Text));
 
-    private static string PlanId(CallToolResult r) => ((TextContentBlock)r.Content[1]).Text["plan_id: ".Length..];
+    private static string PlanId(CallToolResult r) => r.StructuredContent!.Value.GetProperty("plan_id").GetString()!;
 
     private static async Task<string?> Content(MemoryKnowledgeStore store, string path) =>
         (await store.ReadAsync([path], Ct)).Select(d => Encoding.UTF8.GetString(d.Content.Span)).SingleOrDefault();

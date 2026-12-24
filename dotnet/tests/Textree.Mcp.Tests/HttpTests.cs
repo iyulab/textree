@@ -114,7 +114,7 @@ public sealed class HttpTests
         }));
 
         var plan = await Call(client, "red", "move", new { from = "red.md", to = "moved.md" });
-        var id = ((TextContentBlock)plan.Content[1]).Text["plan_id: ".Length..];
+        var id = plan.StructuredContent!.Value.GetProperty("plan_id").GetString()!;
         Assert.Contains("no plan", All(await Call(client, "blue", "apply_plan", new { plan_id = id })));
         Assert.NotEqual(true, (await Call(client, "red", "apply_plan", new { plan_id = id })).IsError);
         Assert.Equal("moved.md", Assert.Single(await server.Stores["red"].ListAsync(Ct)).Path);

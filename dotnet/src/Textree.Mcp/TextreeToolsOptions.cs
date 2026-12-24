@@ -16,8 +16,9 @@ public sealed class TextreeToolsOptions
     /// <remarks>
     /// For a store: <c>async (request, ct) => await StoredTree.ReadAsync(StoreFor(request), ct)</c>. To turn a call down,
     /// throw a <see cref="ModelContextProtocol.McpException"/>: the caller is told its message. The message of any other
-    /// exception is not passed on. What agents are to leave as it is goes in <see cref="DocumentTree.Keep"/> of the documents
-    /// you give; no tool has an argument for it.
+    /// exception is not passed on. What agents are to leave as it is, and how much one change may touch, go in
+    /// <see cref="DocumentTree.Keep"/>, <see cref="DocumentTree.MaxTouched"/> and <see cref="DocumentTree.MaxBytes"/> of the
+    /// documents you give; no tool has an argument for them.
     /// </remarks>
     public Func<RequestContext<CallToolRequestParams>, CancellationToken, ValueTask<DocumentTree>>? Open { get; set; }
 

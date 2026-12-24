@@ -28,7 +28,7 @@
 //! | `documents` | — | `{documents: [{path, text, headings}], unreadable: [{path, message}]}` — every readable document in one call |
 //! | `plan` | `operation` (or `operations`, several written-text operations as one plan), `policy?` | the plan (a change set, format 2) |
 //! | `follow` | `plan`, `links` (`[{path, heading?}]`) | `{links: [{link, fate, to?}]}` — where links from outside the documents have to point once the plan is written; `fate` is `same`, `moved`, `heading_gone`, `gone` or `unknown` |
-//! | `apply` | `plan`, `keep?` | `{applied}` — the plan is written only if it is exactly what its operations give now; `keep` is what to leave as it is, as in `policy` — a plan does not carry it |
+//! | `apply` | `plan`, `keep?`, `max_touched?`, `max_bytes?` | `{applied}` — the plan is written only if it is exactly what its operations give now; the others are as in `policy`, which a plan does not carry |
 //!
 //! `apply` on a `snapshot` runs the same checks and writes nothing: its result also has `changes`
 //! ([`textree::StoreChanges`]), for the caller to commit in one transaction.
@@ -101,15 +101,15 @@ impl Place {
         }
     }
 
-    fn apply(&self, received: &Value, keep: &[String]) -> Result<Value, Failure> {
+    fn apply(&self, received: &Value, host: &Policy) -> Result<Value, Failure> {
         match self {
             Place::Folder(store) => {
-                let planned = apply_outside(store, received, keep, "plan")?;
+                let planned = apply_outside(store, received, host, "plan")?;
                 Ok(json!({"applied": applied_line(&planned.changes)}))
             }
             Place::Given(given) => {
                 let changes = received_plan(received, "plan")?;
-                let planned = check_received(&Snapshot::read(given), &changes, received, keep)?;
+                let planned = check_received(&Snapshot::read(given), &changes, received, host)?;
                 let changes = given.changes(&planned).map_err(|why| Failure {
                     kind: FailureKind::Failed,
                     lines: vec![format!("error: {why}")],
@@ -144,10 +144,7 @@ fn handle(request: &str) -> Result<Value, Failure> {
                 None | Some(Value::Null) => vec![field(args, "operation")?],
                 Some(_) => field(args, "operations")?,
             };
-            let policy: Policy = match args.get("policy") {
-                None | Some(Value::Null) => Policy::default(),
-                Some(_) => field(args, "policy")?,
-            };
+            let policy: Policy = optional(args, "policy")?;
             let planned = place.plan(&ops, &policy)?;
             to_value(&planned.changes)
         }
@@ -155,11 +152,13 @@ fn handle(request: &str) -> Result<Value, Failure> {
             let received = args
                 .get("plan")
                 .ok_or_else(|| Failure::usage("missing argument: plan"))?;
-            let keep: Vec<String> = match args.get("keep") {
-                None | Some(Value::Null) => Vec::new(),
-                Some(_) => field(args, "keep")?,
+            let host = Policy {
+                keep: optional(args, "keep")?,
+                max_touched: optional(args, "max_touched")?,
+                max_changed_bytes: optional(args, "max_bytes")?,
+                ..Policy::default()
             };
-            place.apply(received, &keep)
+            place.apply(received, &host)
         }
         "follow" => {
             let received = args
@@ -184,6 +183,17 @@ fn field<T: serde::de::DeserializeOwned>(args: &Value, name: &str) -> Result<T, 
         .get(name)
         .ok_or_else(|| Failure::usage(format!("missing argument: {name}")))?;
     serde_json::from_value(value.clone()).map_err(|e| Failure::usage(format!("{name}: {e}")))
+}
+
+/// An argument that may be left out or null.
+fn optional<T: serde::de::DeserializeOwned + Default>(
+    args: &Value,
+    name: &str,
+) -> Result<T, Failure> {
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(T::default()),
+        Some(_) => field(args, name),
+    }
 }
 
 fn required_str<'a>(args: &'a Value, name: &str) -> Result<&'a str, Failure> {

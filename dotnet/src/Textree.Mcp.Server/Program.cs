@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.Globalization;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -7,11 +8,12 @@ using Textree;
 using Textree.Ingest;
 using Textree.Mcp;
 
-// Textree.Mcp.Server --root <folder> [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]
+// Textree.Mcp.Server --root <folder> [--max-touched <n>] [--max-bytes <n>] [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]
 // An MCP server over stdio. Standard output carries MCP messages only. The language model's key,
 // if it needs one, is read from TEXTREE_LLM_KEY so it does not show in the process list.
 string? root = null, endpoint = null, model = null;
 float? temperature = null;
+long? maxTouched = null, maxBytes = null;
 for (var i = 0; i < args.Length; i++)
 {
     string? Next() => i + 1 < args.Length ? args[++i] : null;
@@ -21,12 +23,28 @@ for (var i = 0; i < args.Length; i++)
         case "--llm-endpoint": endpoint = Next(); break;
         case "--llm-model": model = Next(); break;
         case "--llm-temperature":
-            if (!float.TryParse(Next(), System.Globalization.CultureInfo.InvariantCulture, out var t))
+            if (!float.TryParse(Next(), CultureInfo.InvariantCulture, out var t))
             {
                 Console.Error.WriteLine("error: --llm-temperature takes a number");
                 return 2;
             }
             temperature = t;
+            break;
+        case "--max-touched" or "--max-bytes":
+            var limit = args[i];
+            if (!long.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out var most))
+            {
+                Console.Error.WriteLine($"error: {limit} takes a whole number");
+                return 2;
+            }
+            if (limit == "--max-touched")
+            {
+                maxTouched = most;
+            }
+            else
+            {
+                maxBytes = most;
+            }
             break;
         default:
             Console.Error.WriteLine($"error: unexpected argument: {args[i]}");
@@ -35,7 +53,7 @@ for (var i = 0; i < args.Length; i++)
 }
 if (root is null)
 {
-    Console.Error.WriteLine("usage: Textree.Mcp.Server --root <folder> [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]");
+    Console.Error.WriteLine("usage: Textree.Mcp.Server --root <folder> [--max-touched <n>] [--max-bytes <n>] [--llm-endpoint <url> --llm-model <name> [--llm-temperature <t>]]");
     return 2;
 }
 if (!Directory.Exists(root))
@@ -49,7 +67,7 @@ if ((endpoint is null) != (model is null))
     return 2;
 }
 
-var folder = new Folder(Path.GetFullPath(root));
+var folder = new Folder(Path.GetFullPath(root)) { MaxTouched = maxTouched, MaxBytes = maxBytes };
 Ingester? ingester = null;
 if (endpoint is not null && model is not null)
 {

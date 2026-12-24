@@ -94,6 +94,30 @@ public sealed class StoredTreeTests
     }
 
     [Fact]
+    public async Task Holds_a_change_to_its_limits_when_it_is_planned_and_when_it_is_applied()
+    {
+        var store = new MemoryKnowledgeStore("limits").Write("a.md", "# A\n").Write("b.md", "See [[a]].\n");
+        var tree = await StoredTree.ReadAsync(store, Ct);
+        var before = await Texts(store);
+        var plan = tree.Plan(Move("a.md", "c.md")).Value!;
+        tree.MaxTouched = 1;
+        const string Touched = "refused [I4] c.md: would touch 2 nodes, the limit is 1\n";
+        Assert.Equal(Touched, tree.Plan(Move("a.md", "c.md")).Error!.Message);
+        Assert.Equal(Touched, (await tree.ApplyAsync(plan, Ct)).Error!.Message);
+        // Of two limits the lower one holds, whoever set it.
+        Assert.Equal(Touched, tree.Plan(Move("a.md", "c.md"), new JsonObject { ["max_touched"] = 50 }).Error!.Message);
+        Assert.Contains("the limit is 0", tree.Plan(Move("a.md", "c.md"), new JsonObject { ["max_touched"] = 0 }).Error!.Message);
+
+        tree.MaxTouched = null;
+        tree.MaxBytes = 0;
+        Assert.Contains("the limit is 0", tree.Plan(Move("a.md", "c.md")).Error!.Message);
+        Assert.False((await tree.ApplyAsync(plan, Ct)).Ok);
+        Assert.Equal(before, await Texts(store));
+        tree.MaxBytes = null;
+        Assert.True((await tree.ApplyAsync(plan, Ct)).Ok);
+    }
+
+    [Fact]
     public async Task Tells_where_links_from_outside_have_to_point()
     {
         var store = new MemoryKnowledgeStore("split").Write("b.md", "# B\n\n## Two\n\ny\n").Write("c.md", "# C\n");

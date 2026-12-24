@@ -70,7 +70,7 @@ public sealed class ServerTests
 
     private static string Text(CallToolResult r) => ((TextContentBlock)r.Content[0]).Text;
 
-    private static string PlanId(CallToolResult r) => ((TextContentBlock)r.Content[1]).Text["plan_id: ".Length..];
+    private static string PlanId(CallToolResult r) => r.StructuredContent!.Value.GetProperty("plan_id").GetString()!;
 
     private static readonly string[] Names =
     [
@@ -324,14 +324,54 @@ public sealed class ServerTests
         var element = await Call(client, "merge", new { into = "index.md", from = new object[] { 1 } });
         Assert.True(element.IsError);
         Assert.Equal("error: from[0]: expected string\n", Text(element));
-        var large = await Call(client, "move", new { from = "plan.md", to = "p.md", max_touched = 3000000000L });
+        var large = await Call(client, "tree", new { depth = 3000000000L });
         Assert.NotEqual(true, large.IsError);
-        var huge = await Call(client, "move", new { from = "plan.md", to = "p.md", max_touched = 1e20 });
+        var huge = await Call(client, "tree", new { depth = 1e20 });
         Assert.True(huge.IsError);
-        Assert.Equal("error: max_touched: expected integer\n", Text(huge));
+        Assert.Equal("error: depth: expected integer\n", Text(huge));
         var check = await Call(client, "check");
         Assert.NotEqual(true, check.IsError);
         Assert.Equal(0, JsonNode.Parse(Text(check))!["total"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task A_plan_starts_with_its_id_in_the_text_and_in_the_structured_content()
+    {
+        using var s = Folder();
+        await using var client = await Start(s);
+        var plan = await Call(client, "move", new { from = "plan.md", to = "p.md" });
+        Assert.Single(plan.Content);
+        var text = Text(plan);
+        Assert.StartsWith($"{{\"plan_id\":\"{PlanId(plan)}\"", text);
+        // Everything but the id is the plan as the engine makes it.
+        var bare = JsonNode.Parse(text)!.AsObject();
+        bare.Remove("plan_id");
+        Assert.True(JsonNode.DeepEquals(new Folder(s.Root).Plan(new JsonObject { ["op"] = "move", ["from"] = "plan.md", ["to"] = "p.md" }).Value, bare));
+        var applied = await Call(client, "apply_plan", new { plan = JsonNode.Parse(text) });
+        Assert.NotEqual(true, applied.IsError);
+        Assert.True(s.Exists("p.md"));
+    }
+
+    [Fact]
+    public async Task The_host_limits_a_change_and_no_tool_has_an_argument_for_it()
+    {
+        using var s = Folder();
+        await using var free = await Start(s);
+        await using var held = await Start(s, "--max-touched", "1");
+        foreach (var tool in await held.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken))
+        {
+            Assert.DoesNotContain("max_touched", tool.JsonSchema.GetRawText());
+            Assert.DoesNotContain("max_bytes", tool.JsonSchema.GetRawText());
+        }
+        var before = s.State();
+        var refused = await Call(held, "move", new { from = "plan.md", to = "p.md" });
+        Assert.True(refused.IsError);
+        Assert.Equal("refused [I4] p.md: would touch 2 nodes, the limit is 1\n", Text(refused));
+        // A plan from elsewhere is held to it too.
+        var plan = JsonNode.Parse(Text(await Call(free, "move", new { from = "plan.md", to = "p.md" })));
+        Assert.Equal(Text(refused), Text(await Call(held, "apply_plan", new { plan })));
+        Assert.Equal(before, s.State());
+        Assert.NotEqual(true, (await Call(held, "add_document", new { path = "new.md", content = "# New\n" })).IsError);
     }
 
     [Fact]
