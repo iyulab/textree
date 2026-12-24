@@ -899,3 +899,67 @@ fn an_alias_gives_way_to_a_title_and_a_link_names_one_document() {
     let links: Vec<_> = links.iter().map(|l| l.link.as_deref().unwrap()).collect();
     assert_eq!(links, ["[[b/soil|clay pit]]", "[[c|quarry]]"]);
 }
+
+#[test]
+fn a_document_is_named_by_its_path_by_one_syllable_or_by_a_name_it_shares() {
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file("projects.md", "# Projects\n")
+            .with_file("projects/garden/garden.md", "# Garden\n")
+            .with_file("projects/garden/soil.md", "# Soil\n")
+            .with_file("projects/garden/my beds.md", "# Rows\n")
+            .with_file("attic/soil.md", "# Soil\n")
+            .with_file("텃밭/텃밭.md", "# 텃밭\n")
+            .with_file("텃밭/흙.md", "# 흙\n")
+            .with_file("텃밭/README.md", "# 안내\n")
+            .with_file("README.md", "# Start\n"),
+    );
+    let links = |text: &str| -> Vec<(String, Option<usize>)> {
+        prepare(&s, text, 4000)
+            .unwrap()
+            .links
+            .into_iter()
+            .map(|l| (l.path, l.shared_by))
+            .collect()
+    };
+    let one = |path: &str| vec![(path.to_string(), None)];
+    // A path names one document, not those its folders are called after.
+    for text in [
+        "See projects/garden/soil.md about clay.",
+        "See (garden/soil.md).",
+        "See `projects/garden/soil.md` about clay.",
+        "See notes/projects/garden/soil.md, about clay.",
+        "Clay is in projects/garden/soil.",
+        "**projects/garden/soil.md**: clay",
+    ] {
+        assert_eq!(links(text), one("projects/garden/soil.md"), "{text}");
+    }
+    assert_eq!(
+        links("Rows in projects/garden/my beds.md today."),
+        one("projects/garden/my beds.md")
+    );
+    assert_eq!(
+        links("텃밭/흙.md·텃밭/텃밭.md 를 고쳤다."),
+        [
+            ("텃밭/흙.md".to_string(), None),
+            ("텃밭/텃밭.md".to_string(), None)
+        ]
+    );
+    assert_eq!(links("텃밭/흙.md를 고쳤다."), one("텃밭/흙.md"));
+    assert_eq!(links("텃밭/README.md 참고."), one("텃밭/README.md"));
+    assert!(links("Read README.md first.").is_empty());
+    assert!(links("projects/gone.md went.").is_empty());
+    // One syllable is a name where it is a word.
+    assert_eq!(links("흙 문서에 덧붙일 글"), one("텃밭/흙.md"));
+    assert_eq!(links("좋은 흙은 검다"), one("텃밭/흙.md"));
+    assert!(links("흙탕물과 진흙과 3흙").is_empty());
+    // A name two documents share is told of both.
+    assert_eq!(
+        links("Notes on soil and the garden."),
+        [
+            ("projects/garden/garden.md".to_string(), None),
+            ("attic/soil.md".to_string(), Some(2)),
+            ("projects/garden/soil.md".to_string(), Some(2)),
+        ]
+    );
+}

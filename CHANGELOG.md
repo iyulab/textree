@@ -34,9 +34,14 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 - **Breaking (Rust):** `recheck`, `request::check_received` and `textree_folder::edit::apply_outside` take a `Policy` — what the
   host allows now: `keep` and the limits — in place of the paths to keep. `RecheckError::Kept` is `RecheckError::NotAllowed`.
 - `name` in `links` of `prepare` is the name as the text has it, not in lower case.
+- `links` in `prepare` also lists documents that share the name the text uses, up to three of them, each with `shared_by`:
+  how many there are. Such a name was passed over in silence.
 
 ### Fixed
 
+- `prepare` and `related` know a document by its path in a text (`garden/soil.md`), and do not take the folders in the
+  path for documents of those names. `prepare` also reads paths written as code. A document whose name is one Hangul
+  syllable is recognized where that syllable is a word.
 - The limits count a change of several operations as one; before, each operation was counted by itself.
 - A link that a later operation of the same plan gives a target is not listed in `new_broken`.
 - What `apply` says it did names the documents written also when others were created, moved or deleted.

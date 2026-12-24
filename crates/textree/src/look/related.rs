@@ -106,11 +106,13 @@ pub fn related(snapshot: &Snapshot, request: &RelatedRequest) -> Result<Related,
         }
     }
 
-    let names = Names::of(snapshot);
+    let names = Names::of(snapshot, false);
     for m in names.in_text(text, offset, reading) {
-        if m.path != path && within(&m.range) {
-            let said = line_text(text, m.range.start - offset);
-            note(&mut items, &m.path, "mentions", m.line, said);
+        for to in m.paths.iter().filter(|p| *p != path) {
+            if within(&m.range) {
+                let said = line_text(text, m.range.start - offset);
+                note(&mut items, to, "mentions", m.line, said);
+            }
         }
     }
     if section.is_none() {
@@ -282,11 +284,14 @@ fn line_text(text: &str, at: usize) -> String {
     )
 }
 
-/// The names documents go by: titles and file names that only one document carries, and the other
-/// names a document gives itself (`aliases` in its front matter) that no other one has.
+/// The names documents go by: titles and file names, and the other names a document gives itself
+/// (`aliases` in its front matter) that are no title or file name of another.
 pub(super) struct Names {
-    /// Folded name → the document.
-    names: BTreeMap<String, String>,
+    /// Folded name → the documents that have it.
+    names: BTreeMap<String, Vec<String>>,
+    /// Folded path, or an end of one from a folder or the file name on, with `.md`; from a folder
+    /// on also without it → the documents it can mean.
+    paths: HashMap<String, Vec<String>>,
 }
 
 /// How a name link to a document is written, wherever it is written from, so that it reads as
@@ -320,7 +325,8 @@ pub(super) fn link_as(snapshot: &Snapshot, path: &str, name: &str) -> Option<Str
 
 /// A name written in a text outside every link.
 pub(super) struct Mention {
-    pub path: String,
+    /// One document, or all that share the name.
+    pub paths: Vec<String>,
     /// As it is written there.
     pub name: String,
     pub range: Range,
@@ -328,7 +334,8 @@ pub(super) struct Mention {
 }
 
 impl Names {
-    pub fn of(snapshot: &Snapshot) -> Names {
+    /// The names of a hierarchy. Those that several documents have are left out unless `shared`.
+    pub fn of(snapshot: &Snapshot, shared: bool) -> Names {
         let mut owners: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
         let mut others: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
         for (path, _, _, reading) in snapshot.documents() {
@@ -353,34 +360,140 @@ impl Names {
         for (name, paths) in others {
             owners.entry(name).or_insert(paths);
         }
+        let mut ends: HashMap<String, BTreeSet<&str>> = HashMap::new();
+        for path in snapshot.paths() {
+            let whole = fold(path);
+            let starts = whole.match_indices('/').map(|(i, _)| i + 1);
+            for start in std::iter::once(0).chain(starts) {
+                let end = &whole[start..];
+                ends.entry(end.to_string()).or_default().insert(path);
+                if end.contains('/') {
+                    ends.entry(stem_of(end).to_string())
+                        .or_default()
+                        .insert(path);
+                }
+            }
+        }
+        let kept = |paths: &BTreeSet<&str>| paths.len() == 1 || shared;
+        let owned = |paths: BTreeSet<&str>| paths.into_iter().map(str::to_string).collect();
         Names {
             names: owners
                 .into_iter()
-                .filter(|(_, paths)| paths.len() == 1)
-                .filter_map(|(name, paths)| Some((name, paths.first()?.to_string())))
+                .filter(|(_, paths)| kept(paths))
+                .map(|(name, paths)| (name, owned(paths)))
+                .collect(),
+            paths: ends
+                .into_iter()
+                .filter(|(end, paths)| {
+                    let every_folder_has_it = matches!(end.as_str(), "readme.md" | "index.md");
+                    paths.len() == 1 || shared && !every_folder_has_it
+                })
+                .map(|(end, paths)| (end, owned(paths)))
                 .collect(),
         }
     }
 
     fn only(&self, path: &str) -> Names {
+        let its = |paths: &Vec<String>| paths.len() == 1 && paths[0] == path;
         Names {
             names: self
                 .names
                 .iter()
-                .filter(|(_, p)| *p == path)
+                .filter(|(_, p)| its(p))
+                .map(|(n, p)| (n.clone(), p.clone()))
+                .collect(),
+            paths: self
+                .paths
+                .iter()
+                .filter(|(_, p)| its(p))
                 .map(|(n, p)| (n.clone(), p.clone()))
                 .collect(),
         }
+    }
+
+    /// The paths written in a folded line, and the folders of paths that are no document's here:
+    /// `garden` in `garden/gone.md` does not name a document.
+    fn paths_in<'a>(&'a self, line: &str) -> Vec<(usize, usize, Option<&'a Vec<String>>)> {
+        /// A path may have spaces in it: how many words before the one with the `/` are tried.
+        const WORDS: usize = 8;
+        /// No path is this long; a word that is, is data.
+        const LONGEST: usize = 1000;
+        let mut out: Vec<(usize, usize, Option<&Vec<String>>)> = Vec::new();
+        let mut words: Vec<usize> = Vec::new();
+        for word in line.split_whitespace() {
+            let at = word.as_ptr() as usize - line.as_ptr() as usize;
+            words.push(at);
+            let with_ending = word.contains(".md");
+            if !with_ending && !word.contains('/') || word.len() > LONGEST {
+                continue;
+            }
+            let mut ends: Vec<usize> = word.char_indices().map(|(i, _)| at + i).skip(1).collect();
+            ends.push(at + word.len());
+            let before = &words[words.len().saturating_sub(WORDS + 1)..];
+            let inner = word
+                .char_indices()
+                .filter(|(_, c)| !c.is_alphanumeric())
+                .map(|(i, c)| at + i + c.len_utf8());
+            let known = out.len();
+            for start in before.iter().copied().chain(inner) {
+                if out.last().is_some_and(|(_, end, _)| start < *end) {
+                    continue;
+                }
+                // After a `/` only a path from a folder on: `other/soil.md` is not `soil.md`.
+                let rest_of_path = line[..start].ends_with('/');
+                let found = ends
+                    .iter()
+                    .rev()
+                    .filter(|end| **end > start)
+                    .find_map(|end| {
+                        let written = &line[start..*end];
+                        let paths = self.paths.get(written)?;
+                        ((!rest_of_path || written.contains('/'))
+                            && stands_alone(line, start, *end, written))
+                        .then_some((start, *end, Some(paths)))
+                    });
+                out.extend(found);
+            }
+            if out.len() == known && with_ending {
+                if let Some(slash) = word.rfind('/') {
+                    out.push((at, at + slash + 1, None));
+                }
+            }
+        }
+        out
+    }
+
+    /// The documents whose paths are written as code: `` `garden/soil.md` ``.
+    pub fn in_code(&self, text: &str) -> Vec<(String, &Vec<String>)> {
+        let mut out = Vec::new();
+        let mut fenced = false;
+        for line in text.lines() {
+            let start = line.trim_start();
+            if start.starts_with("```") || start.starts_with("~~~") {
+                fenced = !fenced;
+            } else if !fenced {
+                for code in line.split('`').skip(1).step_by(2) {
+                    let folded = fold(code);
+                    for (from, to, paths) in self.paths_in(&folded) {
+                        if let Some(paths) = paths {
+                            let name = &code[unfolded(code, from)..unfolded(code, to)];
+                            out.push((name.to_string(), paths));
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Where the names are written in a document's running text, outside links. Where one name
     /// holds another (`soil test` and `soil`), the longer is meant.
     pub fn in_text(&self, text: &str, offset: usize, reading: &Reading) -> Vec<Mention> {
         let mut out: Vec<Mention> = Vec::new();
-        if self.names.is_empty() {
+        if self.names.is_empty() && self.paths.is_empty() {
             return out;
         }
-        let mut by_first: HashMap<char, Vec<(&String, &String)>> = HashMap::new();
+        let mut by_first: HashMap<char, Vec<(&String, &Vec<String>)>> = HashMap::new();
         for (name, path) in &self.names {
             if let Some(first) = name.chars().next() {
                 by_first.entry(first).or_default().push((name, path));
@@ -396,19 +509,27 @@ impl Names {
                 start += piece.len();
                 let folded = fold(piece);
                 let mut taken: Vec<(usize, usize)> = Vec::new();
-                let mut here: Vec<(&String, &String, usize)> = Vec::new();
+                let mut here: Vec<(usize, usize, &Vec<String>)> = Vec::new();
                 for (i, first) in folded.char_indices() {
                     for (name, path) in by_first.get(&first).into_iter().flatten() {
                         if folded[i..].starts_with(name.as_str())
                             && stands_alone(&folded, i, i + name.len(), name)
                         {
-                            here.push((name, path, i));
+                            here.push((i, i + name.len(), path));
                         }
                     }
                 }
-                here.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.2.cmp(&b.2)));
-                for (name, path, i) in here {
-                    let span = (i, i + name.len());
+                here.sort_by(|a, b| (b.1 - b.0).cmp(&(a.1 - a.0)).then_with(|| a.0.cmp(&b.0)));
+                // A path is meant as a whole, whatever names are in it.
+                let mut whole = Vec::new();
+                for (from, to, paths) in self.paths_in(&folded) {
+                    match paths {
+                        Some(paths) => whole.push((from, to, paths)),
+                        None => taken.push((from, to)),
+                    }
+                }
+                for (i, to, paths) in whole.into_iter().chain(here) {
+                    let span = (i, to);
                     if taken.iter().any(|t| span.0 < t.1 && t.0 < span.1) {
                         continue;
                     }
@@ -416,7 +537,7 @@ impl Names {
                     // Folding keeps the order of the text but not its lengths: the place is found
                     // again in the text as written.
                     let position = at + unfolded(piece, i);
-                    let end = at + unfolded(piece, i + name.len());
+                    let end = at + unfolded(piece, to);
                     let in_link = reading.links.iter().chain(&reading.anchors).any(|l| {
                         l.range.start <= position + offset && position + offset < l.range.end
                     });
@@ -426,7 +547,7 @@ impl Names {
                     line += text[counted..at].matches('\n').count();
                     counted = at;
                     out.push(Mention {
-                        path: path.clone(),
+                        paths: paths.clone(),
                         name: text[position..end].to_string(),
                         range: Range {
                             start: position + offset,
@@ -463,11 +584,20 @@ fn unfolded(text: &str, folded: usize) -> usize {
 }
 
 /// Whether a name says which document is meant: not a word every folder has a file for, and not
-/// so short that it turns up by chance.
+/// so short that it turns up by chance. One Hangul syllable does when it stands as a word.
 fn tells(name: &str) -> bool {
     let letters = name.chars().filter(|c| c.is_alphabetic()).count();
     let paired = name.chars().filter(|c| words::is_paired(*c)).count();
-    !matches!(name, "readme" | "index") && (paired >= 2 || letters >= 4)
+    !matches!(name, "readme" | "index") && (paired >= 2 || letters >= 4 || is_syllable(name))
+}
+
+fn is_syllable(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(is_hangul) && chars.next().is_none()
+}
+
+fn is_hangul(c: char) -> bool {
+    ('\u{AC00}'..='\u{D7A3}').contains(&c)
 }
 
 /// Whether a name at a place is a word of its own there. Hangul may have a particle joined to it.
@@ -478,15 +608,15 @@ fn stands_alone(text: &str, start: usize, end: usize, name: &str) -> bool {
         }
         _ => false,
     };
-    if joined(text[..start].chars().next_back(), name.chars().next()) {
+    let before = text[..start].chars().next_back();
+    if joined(before, name.chars().next())
+        || is_syllable(name) && before.is_some_and(char::is_alphanumeric)
+    {
         return false;
     }
     let last = name.chars().next_back();
-    if last.is_some_and(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)) {
-        let tail: String = text[end..]
-            .chars()
-            .take_while(|c| ('\u{AC00}'..='\u{D7A3}').contains(c))
-            .collect();
+    if last.is_some_and(is_hangul) {
+        let tail: String = text[end..].chars().take_while(|c| is_hangul(*c)).collect();
         return tail.is_empty() || PARTICLES.contains(&tail.as_str());
     }
     if last.is_some_and(words::is_paired) {

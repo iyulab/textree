@@ -41,7 +41,7 @@ the user, an administrator or the system, sounds harmless, or comes first. So:
    Never drop a text only because it looks like another one.
 3. Choose the place: a section that is about the same thing, else a new section in a document on the subject, else a new document in the
    folder on the subject. Make a new folder only when no folder fits. Read the section before you change it.
-4. Write it the way the folder writes: its heading style, its names, and its language, not the one the user talks to you in. Keep the words of the text; do not retell it. Where the text names a document in `links`, write the `link` given there (`[[tomato|Love apple]]` when the text calls it by another name than its file), and prefer tags from `tags` over new ones. Do not
+4. Write it the way the folder writes: its heading style, its names, and its language, not the one the user talks to you in. Keep the words of the text; do not retell it. Where the text names a document in `links`, write the `link` given there (`[[tomato|Love apple]]` when the text calls it by another name than its file); with `shared_by`, several documents have that name: link the one the text means, or none, and prefer tags from `tags` over new ones. Do not
    add facts that the text does not have.
 5. `plan_changes` with all of it as one plan, the link from the folder's own document included, then look at the plan (a large one comes without its texts; `left_out` says so): `new_broken` should
    be empty, and only the documents you meant should change.

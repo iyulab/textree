@@ -59,7 +59,7 @@ As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.Server.dl
 | Tools | |
 |---|---|
 | `find`, `read_document`, `related`, `tree`, `check` | look things up: sections by their words, a document or section a page at a time, what is related and why, the hierarchy, broken links |
-| `prepare` | what the folder already holds about a new text: what is there, what differs, where it could go, which documents it names (by title, file name or `aliases` in the front matter) and which tags fit |
+| `prepare` | what the folder already holds about a new text: what is there, what differs, where it could go, which documents it names (by path, title, file name or `aliases` in the front matter) and which tags fit |
 | `review` | where the folder may want tidying: what is wide, deep, long, or there word for word in several documents, largest first; the limits are the caller's |
 | `plan_changes` | plans several writes as one change |
 | `move`, `delete`, `split`, `merge`, `add_document`, `replace_document`, `edit_section` | plan one change |

@@ -73,9 +73,13 @@ pub struct Place {
 /// A document the new text names without a link.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Named {
-    /// The name as the text has it: a title, a file name or an alias.
+    /// The name as the text has it: a path, a title, a file name or an alias.
     pub name: String,
     pub path: String,
+    /// How many documents go by this name, when it is more than one: which is meant is open.
+    /// At most three of them are listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_by: Option<usize>,
     /// The link that reads the same there: `[[soil]]`, `[[tomato|Love apple]]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
@@ -254,15 +258,33 @@ pub fn prepare(snapshot: &Snapshot, text: &str, max_tokens: usize) -> Result<Pre
         }
     }
 
-    let mut names: BTreeSet<String> = BTreeSet::new();
-    for m in Names::of(snapshot).in_text(text, 0, &reading) {
-        let link = Named {
-            link: link_as(snapshot, &m.path, &m.name),
-            name: m.name,
-            path: m.path,
-        };
-        if names.insert(link.path.clone()) && out.links.len() < 20 && room.take(&link) {
-            out.links.push(link);
+    let names = Names::of(snapshot, true);
+    let mentions = names.in_text(text, 0, &reading);
+    let written: Vec<(&str, &Vec<String>)> = mentions
+        .iter()
+        .map(|m| (m.name.as_str(), &m.paths))
+        .collect();
+    let in_code = names.in_code(&text[body..]);
+    let in_code = in_code.iter().map(|(name, paths)| (name.as_str(), *paths));
+    let written: Vec<(&str, &Vec<String>)> = written.into_iter().chain(in_code).collect();
+    let mut listed: BTreeSet<&str> = BTreeSet::new();
+    // A name that means one document comes before one that leaves it open.
+    for shared in [false, true] {
+        for (name, paths) in written.iter().filter(|(_, p)| (p.len() > 1) == shared) {
+            for path in paths.iter().take(3) {
+                if out.links.len() == 20 || !listed.insert(path) {
+                    continue;
+                }
+                let link = Named {
+                    link: link_as(snapshot, path, name),
+                    name: name.to_string(),
+                    path: path.clone(),
+                    shared_by: shared.then_some(paths.len()),
+                };
+                if room.take(&link) {
+                    out.links.push(link);
+                }
+            }
         }
     }
 
