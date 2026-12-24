@@ -104,6 +104,13 @@ public static class Cli
                 Write(opts, report);
                 return 0;
             }
+            // The sample and the masking of loo as data, for an arm that runs elsewhere (an agent with the MCP server).
+            case "loo-cases":
+            {
+                var settings = new LeaveOneOut.Settings(opts.Int("per-stratum", 5), (ulong)opts.Int("seed", 1), 1, opts.Int("min-chars", 200), false, new HashSet<string>());
+                File.WriteAllText(opts.Require("out"), JsonSerializer.Serialize(LeaveOneOut.MaskedCases(opts.Require("root"), settings), Pretty) + "\n");
+                return 0;
+            }
             case "scale":
             {
                 var (chat, recorder) = Chat(opts);
