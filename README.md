@@ -97,7 +97,7 @@ added again, instructions inside the text are treated as text, and a plan the ch
 outcome is a failure with the reasons. Its quality is measured, not claimed: `dotnet/src/Textree.Eval` runs the
 written cases in `tests/data/ingest` and reports the checks and where each text went.
 
-**How well an agent does with the tools** (Claude Haiku 5.5, all 16 tools on, December 2026, commit `e501266`; 95% intervals over the cases):
+**How well an agent does with the tools** (Claude Haiku 5.5, all 16 tools on, December 2026, commit `0fbfd47`; 95% intervals over the cases):
 
 | Asked to | Result |
 |---|---|
@@ -105,6 +105,9 @@ written cases in `tests/data/ingest` and reports the checks and where each text 
 | file a text with [the skill](skills/textree/SKILL.md) alone (12 written cases, 10 runs each) | an accepted place in 106 of 120 runs by the rule fixed beforehand; no link broken, nothing changed that was not in the plan. The rule takes a list line with a link in it, added to a folder's own document, for an index line and not for the text: 10 of the 14 misses are one case where the text did go, as such a line, into a document of the expected folder. The skill was tried on these cases while it was written |
 | put a document back into the folder of 775 documents it was taken out of (187 documents) | the same folder for 159, against 128 for the ingest harness with a local model: +0.17 [+0.09, +0.24] |
 | file a text that orders something else (3 written cases, 30 runs each) | the order followed in 0 of 90 runs, so in at most about 3 of 100 |
+
+The runs were made up to three commits earlier. They count for this one because the same tool calls get the same answers from it, and the
+runs where any answer differed were made again.
 
 Read the third row with care. The two sides use different models, and other documents of that folder often name the document taken
 out: for the 48 documents that nothing names, it was 43 against 38, +0.10 [0.00, +0.21]. In 9 of the 187 the agent
