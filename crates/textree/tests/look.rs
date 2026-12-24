@@ -756,3 +756,76 @@ fn a_review_says_how_many_documents_it_could_not_read() {
     assert_eq!((r.unreadable, r.long.unwrap().len()), (1, 1));
     assert_eq!(r.wide.unwrap()[0].children, 2);
 }
+
+#[test]
+fn an_alias_is_a_name_to_recognize_a_document_by_and_not_a_link_target() {
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file(
+                "tomato.md",
+                "---\naliases: [Love apple, \"Wolf, peach\"]\n---\n# Tomato\n\nRed.\n",
+            )
+            .with_file(
+                "일지.md",
+                "---\naliases:\n  - 밭 기록\n  - 'Kim''s log' # old\n---\n# 일지\n",
+            )
+            .with_file(
+                "a/bed.md",
+                "# Bed\n\nThe Love apple grows here. [[Love apple]]\n",
+            ),
+    );
+    let related = related(
+        &s,
+        &RelatedRequest {
+            path: "a/bed.md".into(),
+            max_tokens: 2000,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(related.related[0].path, "tomato.md");
+    assert_eq!(related.related[0].why[0].how, "mentions");
+    let links = |text: &str| -> Vec<(String, String)> {
+        prepare(&s, text, 4000)
+            .unwrap()
+            .links
+            .into_iter()
+            .map(|l| (l.path, l.link.unwrap_or_default()))
+            .collect()
+    };
+    let one = |path: &str, link: &str| vec![(path.to_string(), link.to_string())];
+    assert_eq!(
+        links("Pick the LOVE apple."),
+        one("tomato.md", "[[tomato|LOVE apple]]")
+    );
+    assert_eq!(
+        links("A wolf, peach?"),
+        one("tomato.md", "[[tomato|wolf, peach]]")
+    );
+    assert_eq!(
+        links("밭 기록에 적었다."),
+        one("일지.md", "[[일지|밭 기록]]")
+    );
+    assert_eq!(
+        links("See Kim's log."),
+        one("일지.md", "[[일지|Kim's log]]")
+    );
+    assert_eq!(links("Pick the tomato."), one("tomato.md", "[[tomato]]"));
+    // The graph does not know aliases.
+    assert_eq!(s.graph().broken.len(), 1);
+}
+
+#[test]
+fn an_alias_gives_way_to_a_title_and_a_link_names_one_document() {
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file("a/soil.md", "# Soil\n")
+            .with_file("b/soil.md", "# Clay pit\n")
+            .with_file("c.md", "---\naliases: Clay pit\n---\n# Quarry\n"),
+    );
+    let links = prepare(&s, "Dug in the clay pit near the quarry.", 4000)
+        .unwrap()
+        .links;
+    let links: Vec<_> = links.iter().map(|l| l.link.as_deref().unwrap()).collect();
+    assert_eq!(links, ["[[b/soil|clay pit]]", "[[c|quarry]]"]);
+}

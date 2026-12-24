@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde::Serialize;
 
 use super::find::{self, Hit};
-use super::related::{lead, Names};
+use super::related::{lead, link_as, Names};
 use super::sections::{self, Section};
 use super::size::{self, Room};
 use super::{check_room, words, LookError};
@@ -73,8 +73,12 @@ pub struct Place {
 /// A document the new text names without a link.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Named {
+    /// The name as the text has it: a title, a file name or an alias.
     pub name: String,
     pub path: String,
+    /// The link that reads the same there: `[[soil]]`, `[[tomato|Love apple]]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -253,6 +257,7 @@ pub fn prepare(snapshot: &Snapshot, text: &str, max_tokens: usize) -> Result<Pre
     let mut names: BTreeSet<String> = BTreeSet::new();
     for m in Names::of(snapshot).in_text(text, 0, &reading) {
         let link = Named {
+            link: link_as(snapshot, &m.path, &m.name),
             name: m.name,
             path: m.path,
         };

@@ -7,6 +7,18 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 ## [Unreleased]
 
+### Added
+
+- `aliases` (or `alias`) in the front matter are names a document is recognized by: `related` tells where they are mentioned,
+  and `prepare` lists the document for them. A title or file name counts before another document's alias. Links are not
+  resolved by them: `[[alias]]` is broken as before.
+- Each entry of `links` in `prepare` has `link`, what to write so that the text reads the same: `[[soil]]`,
+  `[[tomato|Love apple]]`, or with the path where the file name alone is not enough.
+
+### Changed
+
+- `name` in `links` of `prepare` is the name as the text has it, not in lower case.
+
 ## [0.1.0-preview.2] - 2026-12-20
 
 ### Added

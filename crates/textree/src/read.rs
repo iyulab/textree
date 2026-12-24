@@ -116,6 +116,9 @@ pub struct Reading {
     pub footnotes: Vec<Footnote>,
     /// The front matter block, if the document starts with one.
     pub front_matter: Option<Range>,
+    /// Other names of the document, from `aliases:` (or `alias:`) in its front matter. They are
+    /// names to recognize it by in text; a link is not resolved by them.
+    pub aliases: Vec<String>,
     /// The running text: what is left outside code, HTML, front matter, wiki links, link
     /// destinations and reference definitions.
     pub prose: Vec<Range>,
@@ -138,6 +141,7 @@ pub fn read_document(text: &str, offset: usize) -> Reading {
     let mut anchors: Vec<RawLink> = Vec::new();
     let mut footnotes: Vec<Footnote> = Vec::new();
     let mut front_matter: Option<Range> = None;
+    let mut aliases: Vec<String> = Vec::new();
 
     struct LinkFrame {
         end: usize,
@@ -283,6 +287,7 @@ pub fn read_document(text: &str, offset: usize) -> Reading {
             | Event::Start(Tag::MetadataBlock(_)) => {
                 if let Event::Start(Tag::MetadataBlock(_)) = event {
                     read_front_matter_tags(text, range.clone(), &lines, offset, &mut tags);
+                    aliases = front_matter_aliases(&text[range.clone()]);
                     front_matter = Some(Range {
                         start: range.start + offset,
                         end: range.end + offset,
@@ -448,6 +453,7 @@ pub fn read_document(text: &str, offset: usize) -> Reading {
         anchors,
         footnotes,
         front_matter,
+        aliases,
         prose,
     }
 }
@@ -822,6 +828,81 @@ fn read_front_matter_tags(
             in_list = false;
         }
     }
+}
+
+/// Reads `aliases:` (or `alias:`) from a front matter block: `[a, "b, c"]`, `a` or a `- a` list.
+fn front_matter_aliases(block: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_list = false;
+    for line in block.lines() {
+        if let Some(value) = ["aliases:", "alias:"]
+            .iter()
+            .find_map(|key| line.strip_prefix(key))
+        {
+            let value = value.trim();
+            in_list = value.is_empty() || value.starts_with('#');
+            if let Some(items) = value.strip_prefix('[') {
+                let mut rest = items;
+                while let Some((item, after)) = flow_item(rest) {
+                    out.extend(item);
+                    rest = after;
+                }
+            } else if !in_list {
+                out.extend(scalar(value));
+            }
+        } else if let (true, Some(item)) = (in_list, line.trim_start().strip_prefix("- ")) {
+            out.extend(scalar(item.trim()));
+        } else if !line.trim().is_empty() {
+            in_list = false;
+        }
+    }
+    out
+}
+
+/// The first item of a `[a, "b"]` list and what follows it; `None` at the end of the list.
+fn flow_item(rest: &str) -> Option<(Option<String>, &str)> {
+    let rest = rest.trim_start();
+    if rest.is_empty() || rest.starts_with(']') {
+        return None;
+    }
+    let quoted = rest.starts_with(['"', '\'']);
+    let from = if quoted { closing_quote(rest)? } else { 0 };
+    let end = from + rest[from..].find([',', ']'])?;
+    let after = &rest[end..];
+    Some((scalar(&rest[..end]), after.strip_prefix(',').unwrap_or("")))
+}
+
+/// Where the quote a text starts with is closed (the position after it).
+fn closing_quote(text: &str) -> Option<usize> {
+    let quote = text.chars().next()?;
+    let mut chars = text.char_indices().skip(1).peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\\' && quote == '"' {
+            chars.next();
+        } else if c == quote {
+            // A single quote is written twice inside single quotes.
+            if quote == '\'' && chars.peek().is_some_and(|(_, n)| *n == quote) {
+                chars.next();
+            } else {
+                return Some(i + 1);
+            }
+        }
+    }
+    None
+}
+
+/// A plain or quoted value, without a comment after it.
+fn scalar(value: &str) -> Option<String> {
+    let value = value.trim();
+    let name = match value.chars().next()? {
+        '"' => {
+            let inner = &value[1..closing_quote(value)? - 1];
+            inner.replace("\\\"", "\"").replace("\\\\", "\\")
+        }
+        '\'' => value[1..closing_quote(value)? - 1].replace("''", "'"),
+        _ => value.split(" #").next()?.trim().to_string(),
+    };
+    (!name.is_empty()).then_some(name)
 }
 
 fn push_front_matter_items(

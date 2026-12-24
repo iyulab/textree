@@ -282,15 +282,46 @@ fn line_text(text: &str, at: usize) -> String {
     )
 }
 
-/// The names documents go by: titles and file names that only one document carries.
+/// The names documents go by: titles and file names that only one document carries, and the other
+/// names a document gives itself (`aliases` in its front matter) that no other one has.
 pub(super) struct Names {
     /// Folded name → the document.
     names: BTreeMap<String, String>,
 }
 
+/// How a name link to a document is written, wherever it is written from, so that it reads as
+/// `name`: `[[soil]]`, `[[tomato|Love apple]]`. `None` when a wiki link cannot hold it.
+pub(super) fn link_as(snapshot: &Snapshot, path: &str, name: &str) -> Option<String> {
+    let stem = stem_of(name_of(path));
+    let wanted = fold(stem);
+    let alone = snapshot
+        .nodes
+        .iter()
+        .filter(|n| fold(name_of(&n.path)) == wanted || fold(stem_of(name_of(&n.path))) == wanted)
+        .count()
+        == 1;
+    let target = if alone {
+        stem.to_string()
+    } else {
+        // A document in the root has no `/` in its path; a leading `/` makes the name a path.
+        let whole = stem_of(path);
+        format!("{}{whole}", if whole.contains('/') { "" } else { "/" })
+    };
+    let holds = |s: &str| !s.contains(['#', '[', ']', '|', '<', '>', '`', '\n']);
+    if !holds(&target) || !holds(name) {
+        return None;
+    }
+    Some(if fold(&target) == fold(name) {
+        format!("[[{name}]]")
+    } else {
+        format!("[[{target}|{name}]]")
+    })
+}
+
 /// A name written in a text outside every link.
 pub(super) struct Mention {
     pub path: String,
+    /// As it is written there.
     pub name: String,
     pub range: Range,
     pub line: usize,
@@ -299,7 +330,14 @@ pub(super) struct Mention {
 impl Names {
     pub fn of(snapshot: &Snapshot) -> Names {
         let mut owners: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+        let mut others: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
         for (path, _, _, reading) in snapshot.documents() {
+            for alias in &reading.aliases {
+                let name = fold(alias.trim());
+                if tells(&name) {
+                    others.entry(name).or_default().insert(path);
+                }
+            }
             for name in [
                 title_of(path, reading),
                 stem_of(name_of(path)).replace(['-', '_'], " "),
@@ -310,6 +348,10 @@ impl Names {
                     owners.entry(name).or_default().insert(path);
                 }
             }
+        }
+        // A title or a file name counts before what another document says it is also called.
+        for (name, paths) in others {
+            owners.entry(name).or_insert(paths);
         }
         Names {
             names: owners
@@ -374,6 +416,7 @@ impl Names {
                     // Folding keeps the order of the text but not its lengths: the place is found
                     // again in the text as written.
                     let position = at + unfolded(piece, i);
+                    let end = at + unfolded(piece, i + name.len());
                     let in_link = reading.links.iter().chain(&reading.anchors).any(|l| {
                         l.range.start <= position + offset && position + offset < l.range.end
                     });
@@ -384,7 +427,7 @@ impl Names {
                     counted = at;
                     out.push(Mention {
                         path: path.clone(),
-                        name: name.clone(),
+                        name: text[position..end].to_string(),
                         range: Range {
                             start: position + offset,
                             end: position + offset,
