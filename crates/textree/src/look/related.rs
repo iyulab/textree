@@ -361,8 +361,10 @@ impl Names {
             owners.entry(name).or_insert(paths);
         }
         let mut ends: HashMap<String, BTreeSet<&str>> = HashMap::new();
+        let mut wholes: HashMap<String, &str> = HashMap::new();
         for path in snapshot.paths() {
             let whole = fold(path);
+            wholes.insert(whole.clone(), path);
             let starts = whole.match_indices('/').map(|(i, _)| i + 1);
             for start in std::iter::once(0).chain(starts) {
                 let end = &whole[start..];
@@ -375,7 +377,12 @@ impl Names {
             }
         }
         let kept = |paths: &BTreeSet<&str>| paths.len() == 1 || shared;
-        let owned = |paths: BTreeSet<&str>| paths.into_iter().map(str::to_string).collect();
+        let owned = |paths: BTreeSet<&str>| {
+            let mut paths: Vec<String> = paths.into_iter().map(str::to_string).collect();
+            // The nearest to the top first.
+            paths.sort_by_key(|p| p.matches('/').count());
+            paths
+        };
         Names {
             names: owners
                 .into_iter()
@@ -384,10 +391,12 @@ impl Names {
                 .collect(),
             paths: ends
                 .into_iter()
-                .filter(|(end, paths)| {
-                    let every_folder_has_it = matches!(end.as_str(), "readme.md" | "index.md");
-                    paths.len() == 1 || shared && !every_folder_has_it
+                // One is wanted: `README.md` is the one at the top, for that is its whole path.
+                .map(|(end, paths)| match wholes.get(&end) {
+                    Some(path) if !shared => (end, BTreeSet::from([*path])),
+                    _ => (end, paths),
                 })
+                .filter(|(_, paths)| kept(paths))
                 .map(|(end, paths)| (end, owned(paths)))
                 .collect(),
         }
@@ -440,7 +449,11 @@ impl Names {
                     continue;
                 }
                 // After a `/` only a path from a folder on: `other/soil.md` is not `soil.md`.
-                let rest_of_path = line[..start].ends_with('/');
+                let before = &line[..start];
+                let from_here = before
+                    .strip_suffix("./")
+                    .is_some_and(|b| !b.ends_with(|c: char| c.is_alphanumeric() || c == '/'));
+                let rest_of_path = before.ends_with('/') && !from_here;
                 let found = ends
                     .iter()
                     .rev()
@@ -583,12 +596,12 @@ fn unfolded(text: &str, folded: usize) -> usize {
     start
 }
 
-/// Whether a name says which document is meant: not a word every folder has a file for, and not
-/// so short that it turns up by chance. One Hangul syllable does when it stands as a word.
+/// Whether a name says which document is meant: not a word as common as `index`, and not so short
+/// that it turns up by chance. One Hangul syllable does when it stands as a word.
 fn tells(name: &str) -> bool {
     let letters = name.chars().filter(|c| c.is_alphabetic()).count();
     let paired = name.chars().filter(|c| words::is_paired(*c)).count();
-    !matches!(name, "readme" | "index") && (paired >= 2 || letters >= 4 || is_syllable(name))
+    name != "index" && (paired >= 2 || letters >= 4 || is_syllable(name))
 }
 
 fn is_syllable(name: &str) -> bool {
@@ -617,7 +630,7 @@ fn stands_alone(text: &str, start: usize, end: usize, name: &str) -> bool {
     let last = name.chars().next_back();
     if last.is_some_and(is_hangul) {
         let tail: String = text[end..].chars().take_while(|c| is_hangul(*c)).collect();
-        return tail.is_empty() || PARTICLES.contains(&tail.as_str());
+        return only_particles(&tail, 3);
     }
     if last.is_some_and(words::is_paired) {
         return true;
@@ -625,43 +638,27 @@ fn stands_alone(text: &str, start: usize, end: usize, name: &str) -> bool {
     !joined(last, text[end..].chars().next())
 }
 
+/// Whether a tail of Hangul is what is joined to a noun: particles, a few of them in a row, or a
+/// form of the copula.
+fn only_particles(tail: &str, most: usize) -> bool {
+    tail.is_empty()
+        || most > 0
+            && PARTICLES
+                .iter()
+                .filter_map(|p| tail.strip_prefix(p))
+                .any(|rest| only_particles(rest, most - 1))
+}
+
+#[rustfmt::skip]
 const PARTICLES: &[&str] = &[
-    "은",
-    "는",
-    "이",
-    "가",
-    "을",
-    "를",
-    "의",
-    "에",
-    "와",
-    "과",
-    "로",
-    "도",
-    "만",
-    "나",
-    "랑",
-    "으로",
-    "에서",
-    "에게",
-    "까지",
-    "부터",
-    "보다",
-    "처럼",
-    "마다",
-    "이나",
-    "이란",
-    "이라",
-    "라는",
-    "에는",
-    "에도",
-    "와는",
-    "과는",
-    "에서는",
-    "에서도",
-    "으로는",
-    "이라는",
-    "로는",
+    "가", "과", "께", "나", "는", "도", "든", "란", "랑", "로",
+    "를", "만", "뿐", "야", "에", "와", "은", "을", "의", "이",
+    "인", "같이", "까지", "대로", "라고", "라는", "라도", "라서", "로서",
+    "로써", "마다", "마저", "만큼", "밖에", "보다", "부터", "에게", "에서", "였다",
+    "였던", "예요", "으로", "이고", "이나", "이냐", "이니", "이다", "이든", "이라",
+    "이란", "이랑", "이며", "이면", "이야", "이자", "이죠", "인데", "인지", "조차",
+    "처럼", "커녕", "하고", "한테", "이니까", "이라고", "이라는", "이라도", "이라면", "이라서",
+    "이어서", "이었다", "이었던", "이에요", "이지만", "입니까", "입니다", "였습니다", "이었습니다",
 ];
 
 /// A clipped start of a document's first paragraph of text, for a one-line description.

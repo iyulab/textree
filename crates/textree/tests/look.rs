@@ -947,11 +947,37 @@ fn a_document_is_named_by_its_path_by_one_syllable_or_by_a_name_it_shares() {
     );
     assert_eq!(links("텃밭/흙.md를 고쳤다."), one("텃밭/흙.md"));
     assert_eq!(links("텃밭/README.md 참고."), one("텃밭/README.md"));
-    assert!(links("Read README.md first.").is_empty());
+    // Several folders have one: the nearest to the top comes first.
+    for text in [
+        "Read README.md first.",
+        "See ./README.md.",
+        "`README.md` says",
+        "It is in the README.",
+    ] {
+        assert_eq!(
+            links(text),
+            [
+                ("README.md".to_string(), Some(2)),
+                ("텃밭/README.md".to_string(), Some(2)),
+            ],
+            "{text}"
+        );
+    }
     assert!(links("projects/gone.md went.").is_empty());
     // One syllable is a name where it is a word.
     assert_eq!(links("흙 문서에 덧붙일 글"), one("텃밭/흙.md"));
     assert_eq!(links("좋은 흙은 검다"), one("텃밭/흙.md"));
+    for text in [
+        "중요한 것은 흙이다.",
+        "볼 것은 흙입니다.",
+        "흙이랑 물",
+        "흙만큼",
+        "흙에서부터는",
+        "흙이라서",
+    ] {
+        assert_eq!(links(text), one("텃밭/흙.md"), "{text}");
+    }
+    assert!(links("흙길과 흙냄새, 흙장난").is_empty());
     assert!(links("흙탕물과 진흙과 3흙").is_empty());
     // A name two documents share is told of both.
     assert_eq!(
@@ -962,4 +988,20 @@ fn a_document_is_named_by_its_path_by_one_syllable_or_by_a_name_it_shares() {
             ("projects/garden/soil.md".to_string(), Some(2)),
         ]
     );
+    let named = related(
+        &Snapshot::read(
+            &MemoryStore::new()
+                .with_file("README.md", "# Start\n")
+                .with_file("a/README.md", "# A\n")
+                .with_file("b/note.md", "# Note\n\nREADME.md tells more.\n"),
+        ),
+        &RelatedRequest {
+            path: "b/note.md".into(),
+            max_tokens: 2000,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let named: Vec<&str> = named.related.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(named, ["README.md"]);
 }
