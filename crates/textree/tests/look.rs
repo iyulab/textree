@@ -758,6 +758,21 @@ fn a_review_says_how_many_documents_it_could_not_read() {
 }
 
 #[test]
+fn a_section_is_found_by_an_alias_of_its_document() {
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file(
+                "tomato.md",
+                "---\naliases: [Love apple]\n---\n# Tomato\n\nRed.\n\n## Watering\n\nEvery morning.\n",
+            )
+            .with_file("bean.md", "# Bean\n\n## Watering\n\nOnce a week.\n"),
+    );
+    let found = find(&s, &query("watering the love apple")).unwrap();
+    assert_eq!(found.hits[0].path, "tomato.md");
+    assert_eq!(found.hits[0].section, ["Tomato", "Watering"]);
+}
+
+#[test]
 fn an_alias_is_a_name_to_recognize_a_document_by_and_not_a_link_target() {
     let s = Snapshot::read(
         &MemoryStore::new()

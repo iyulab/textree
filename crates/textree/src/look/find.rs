@@ -1,8 +1,8 @@
 //! Finding the sections that use the words of a question.
 //!
 //! Sections are ranked with BM25 over the terms of [`super::words`]. A section counts with the
-//! names that lead to it — the path of its document and the headings above it — so a short
-//! section is found by what it is filed under.
+//! names that lead to it — the path of its document, the document's aliases and the headings above
+//! it — so a short section is found by what it is filed under.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -89,7 +89,8 @@ pub(super) fn rank<'a>(
     let mut all: Vec<Counted> = Vec::new();
     for (path, text, offset, reading) in snapshot.documents() {
         let scoped = in_scope(path, reading);
-        let names = words::terms(path.strip_suffix(".md").unwrap_or(path));
+        let mut names = words::terms(path.strip_suffix(".md").unwrap_or(path));
+        names.extend(reading.aliases.iter().flat_map(|a| words::terms(a)));
         let sections = sections::all(text, offset, &reading.headings);
         for (i, section) in sections.iter().enumerate() {
             // A heading with nothing of its own under it is found through its subsections.
