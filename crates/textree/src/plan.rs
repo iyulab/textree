@@ -137,6 +137,8 @@ impl ReadPort for SnapshotStore<'_> {
 pub struct Plan {
     pub changes: ChangeSet,
     pub expected: Graph,
+    /// Bytes of link text an operation on one document's text rewrites, to count several together.
+    link_bytes: usize,
 }
 
 /// One edit to a document: replace a byte range.
@@ -339,6 +341,7 @@ pub fn plan_many(snapshot: &Snapshot, ops: &[Op], policy: &Policy) -> Result<Pla
         ..policy.clone()
     };
     let mut current: Option<Snapshot> = None;
+    let mut link_bytes = 0;
     let mut combined: Option<ChangeSet> = None;
     let mut expected = None;
     let mut stored = Vec::new();
@@ -347,6 +350,7 @@ pub fn plan_many(snapshot: &Snapshot, ops: &[Op], policy: &Policy) -> Result<Pla
         let one = plan(snap, op, &strict)?;
         stored.extend(one.changes.ops.iter().cloned());
         let next = materialize(snap, &one.changes);
+        link_bytes += one.link_bytes;
         combined = Some(match combined {
             None => one.changes,
             Some(mut all) => {
@@ -382,6 +386,42 @@ pub fn plan_many(snapshot: &Snapshot, ops: &[Op], policy: &Policy) -> Result<Pla
     let mut changes = combined.expect("at least two operations");
     changes.ops = stored;
     changes.policy = Permissions { break_links: false };
+    let expected = expected.expect("at least two operations");
+    // What one operation left broken a later one may have mended.
+    changes.new_broken.retain(|b| {
+        expected
+            .broken
+            .iter()
+            .any(|e| e.from == b.path && e.line == b.line && e.link == b.link)
+    });
+    // Each operation is within the limits by now; the change is all of them.
+    let over = [
+        (
+            policy.max_touched,
+            changes.creates.len() + changes.writes.len(),
+            "touch",
+            "nodes",
+        ),
+        (
+            policy.max_changed_bytes,
+            link_bytes,
+            "rewrite",
+            "bytes of links",
+        ),
+    ];
+    refuse(
+        over.into_iter()
+            .filter_map(|(max, n, verb, what)| {
+                let max = max.filter(|&max| n > max)?;
+                Some(Violation {
+                    invariant: "I4",
+                    path: written_path(&ops[0]).to_string(),
+                    line: None,
+                    message: format!("would {verb} {n} {what}, the limit is {max}"),
+                })
+            })
+            .collect(),
+    )?;
     changes.creates.sort_by(|a, b| a.path.cmp(&b.path));
     changes.writes.sort_by(|a, b| a.path.cmp(&b.path));
     changes
@@ -389,8 +429,23 @@ pub fn plan_many(snapshot: &Snapshot, ops: &[Op], policy: &Policy) -> Result<Pla
         .sort_by(|a, b| (&a.path, a.line, &a.before).cmp(&(&b.path, b.line, &b.before)));
     Ok(Plan {
         changes,
-        expected: expected.expect("at least two operations"),
+        expected,
+        link_bytes,
     })
+}
+
+/// The document an operation that writes text is on.
+fn written_path(op: &Op) -> &str {
+    match op {
+        Op::Add { path, .. }
+        | Op::Replace { path, .. }
+        | Op::Append { path, .. }
+        | Op::EditSection { path, .. }
+        | Op::Delete { path }
+        | Op::Split { path, .. } => path,
+        Op::Move { from, .. } => from,
+        Op::Merge { into, .. } => into,
+    }
 }
 
 /// The hierarchy as a change set of written texts (no moves or deletions) leaves it.
@@ -575,6 +630,7 @@ fn plan_move(snap: &Snapshot, from: &str, to: &str, policy: &Policy) -> Result<P
         return Ok(Plan {
             changes: empty_changes(snap),
             expected: snap.graph(),
+            link_bytes: 0,
         });
     }
 
@@ -1093,7 +1149,11 @@ fn finish(
         new_broken,
         orphaned,
     };
-    Ok(Plan { changes, expected })
+    Ok(Plan {
+        changes,
+        expected,
+        link_bytes: changed_bytes,
+    })
 }
 
 fn plural_lines(n: usize) -> String {
@@ -1579,6 +1639,7 @@ fn plan_replace(
         return Ok(Plan {
             changes: empty_changes(snap),
             expected: snap.graph(),
+            link_bytes: 0,
         });
     }
     let nodes: Vec<Node> = snap

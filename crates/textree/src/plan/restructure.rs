@@ -1087,7 +1087,11 @@ fn split(snap: &Snapshot, path: &str, level: u8, policy: &Policy) -> Result<Plan
         new_broken: Vec::new(),
         orphaned: Vec::new(),
     };
-    Ok(Plan { changes, expected })
+    Ok(Plan {
+        changes,
+        expected,
+        link_bytes: changed_bytes,
+    })
 }
 
 fn plural_lines(n: usize) -> String {
@@ -1548,7 +1552,11 @@ fn merge(snap: &Snapshot, into: &str, from: &[String], policy: &Policy) -> Resul
         new_broken: Vec::new(),
         orphaned: Vec::new(),
     };
-    Ok(Plan { changes, expected })
+    Ok(Plan {
+        changes,
+        expected,
+        link_bytes: changed_bytes,
+    })
 }
 
 fn source_headings_idx(first: usize, j: usize) -> usize {

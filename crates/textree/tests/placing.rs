@@ -170,3 +170,25 @@ fn several_operations_refuse_structure_and_a_document_twice() {
         Err(PlanError::Usage(_))
     ));
 }
+
+#[test]
+fn a_link_that_a_later_operation_gives_a_target_is_not_listed_as_broken() {
+    let snap = snapshot(&[("list.md", "# List\n")]);
+    let ops = [
+        Op::Append {
+            path: "list.md".into(),
+            content: "- [[new]]\n- [[never]]\n".into(),
+        },
+        Op::Add {
+            path: "new.md".into(),
+            content: "# New\n".into(),
+        },
+    ];
+    let changes = plan_many(&snap, &ops, &Policy::default()).unwrap().changes;
+    let broken: Vec<_> = changes.new_broken.iter().map(|b| b.link.as_str()).collect();
+    assert_eq!(broken, ["[[never]]"]);
+    assert_eq!(
+        textree::request::applied_line(&changes),
+        "Applied: 1 created, 1 document written."
+    );
+}

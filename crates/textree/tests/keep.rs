@@ -192,3 +192,42 @@ fn a_plan_is_held_to_the_limits_of_the_host_when_it_is_applied() {
     assert!(over.to_string().starts_with("refused [I4] "), "{over}");
     assert!(over.to_string().ends_with("the limit is 0"), "{over}");
 }
+
+#[test]
+fn several_operations_are_counted_together_against_the_limits() {
+    let snap = Snapshot::read(
+        &MemoryStore::new()
+            .with_file("x/a.md", "# A\n")
+            .with_file("b.md", "# B\n\n[[a]] and [[a]] again.\n"),
+    );
+    let over = |result: Result<Plan, PlanError>| match result {
+        Err(PlanError::Refused(v)) => v[0].to_string(),
+        other => panic!("{other:?}"),
+    };
+    let add = |path: &str| Op::Add {
+        path: path.into(),
+        content: "# New\n".into(),
+    };
+    let ops = [add("one.md"), add("two.md"), add("three.md")];
+    let limit = |max| Policy {
+        max_touched: Some(max),
+        ..Policy::default()
+    };
+    let changes = plan_many(&snap, &ops, &limit(3)).unwrap().changes;
+    let why = "refused [I4] one.md: would touch 3 nodes, the limit is 2";
+    assert_eq!(over(plan_many(&snap, &ops, &limit(2))), why);
+    // A plan from elsewhere is counted the same way.
+    assert_eq!(
+        recheck(&snap, &changes, &limit(2)).unwrap_err().to_string(),
+        why
+    );
+
+    // A new `a.md` at the top takes the name over, so both links are rewritten.
+    let ops = [add("a.md"), add("two.md")];
+    let bytes = |max| Policy {
+        max_changed_bytes: Some(max),
+        ..Policy::default()
+    };
+    assert!(plan_many(&snap, &ops, &bytes(1000)).is_ok());
+    assert!(over(plan_many(&snap, &ops, &bytes(3))).contains("bytes of links"));
+}

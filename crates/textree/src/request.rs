@@ -184,8 +184,9 @@ pub fn applied_line(changes: &ChangeSet) -> String {
     if n > 0 {
         parts.push(format!("{n} deleted"));
     }
-    if parts.is_empty() && !changes.writes.is_empty() {
-        let n = changes.writes.len();
+    // A document that only had links rewritten is told by them.
+    let n = changes.writes.iter().filter(|w| w.note.is_some()).count();
+    if n > 0 {
         parts.push(format!(
             "{n} {} written",
             if n == 1 { "document" } else { "documents" }

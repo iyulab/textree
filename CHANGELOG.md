@@ -35,6 +35,13 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   host allows now: `keep` and the limits — in place of the paths to keep. `RecheckError::Kept` is `RecheckError::NotAllowed`.
 - `name` in `links` of `prepare` is the name as the text has it, not in lower case.
 
+### Fixed
+
+- The limits count a change of several operations as one; before, each operation was counted by itself.
+- A link that a later operation of the same plan gives a target is not listed in `new_broken`.
+- What `apply` says it did names the documents written also when others were created, moved or deleted.
+- `apply_plan` with `plan` null is told what is missing.
+
 ## [0.1.0-preview.2] - 2026-12-20
 
 ### Added

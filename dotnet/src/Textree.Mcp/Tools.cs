@@ -171,6 +171,10 @@ internal sealed class Tools(DocumentTree folder, Plans plans)
         [Description("The plan object, exactly as a planning tool returned it whole.")] JsonElement? plan = null,
         CancellationToken cancellationToken = default)
     {
+        if (plan is { ValueKind: JsonValueKind.Null })
+        {
+            plan = null;
+        }
         if ((plan_id is null) == (plan is null))
         {
             return Error("error: give plan_id or plan, one of them\n");
