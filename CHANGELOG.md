@@ -40,10 +40,11 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 ### Fixed
 
 - `prepare` and `related` know a document by its path in a text (`garden/soil.md`), and do not take the folders in the
-  path for documents of those names. `prepare` also reads paths written as code. A document whose name is one Hangul
-  syllable is recognized where that syllable is a word, and a Hangul name also with a copula or several particles
-  joined to it. To `related`, `README.md` is the document in the root when there is one. A name of fewer than four Latin letters counts only
-  when it is written with `.md`, and `index` never does by itself.
+  path for documents of those names. `prepare` also reads paths written as code. To `related`, `README.md` is the document
+  in the root when there is one. A `README.md` in a folder that is not there is none of those that are.
+- A document whose name is one Hangul syllable is recognized where that syllable is a word, and any Hangul name with up to
+  three particles, the copula (`이다`, after a vowel `다`) or both joined to it. A name of fewer than four Latin letters
+  counts only when it is written with `.md`, and so does `index`.
 - The limits count a change of several operations as one; before, each operation was counted by itself.
 - A link that a later operation of the same plan gives a target is not listed in `new_broken`.
 - What `apply` says it did names the documents written also when others were created, moved or deleted.

@@ -1005,3 +1005,79 @@ fn a_document_is_named_by_its_path_by_one_syllable_or_by_a_name_it_shares() {
     let named: Vec<&str> = named.related.iter().map(|r| r.path.as_str()).collect();
     assert_eq!(named, ["README.md"]);
 }
+
+/// The forms a Hangul name is known in. What is not here is not promised.
+#[test]
+fn a_hangul_name_is_known_with_what_is_joined_to_it() {
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file("a/흙.md", "# 흙\n")
+            .with_file("a/차.md", "# 차\n")
+            .with_file("a/텃밭.md", "# 텃밭\n")
+            .with_file("a/물주기.md", "# 물주기\n"),
+    );
+    let knows = |name: &str, tail: &str| {
+        prepare(&s, &format!("먼저 볼 것은 {name}{tail} 적는다."), 4000)
+            .unwrap()
+            .links
+            .iter()
+            .any(|l| l.path == format!("a/{name}.md"))
+    };
+    let closed = "은 이 을 의 에 에서 에게 과 으로 도 만 뿐 까지 부터 보다 처럼 마다 대로 만큼 마저 조차 밖에 하고 이랑 \
+        이나 이나마 이라도 이든지 이야말로 으로서 으로써 에게서 에서는 에서부터는 까지도 만으로도 에다가 뿐만";
+    let open = "는 가 를 의 에 에서 에게 와 로 도 만 뿐 까지 부터 보다 처럼 마다 대로 만큼 마저 조차 밖에 하고 랑 \
+        나 나마 라도 든지 야말로 로서 로써 에게서 에서는 에서부터는 까지도 만으로도 에다가 뿐만";
+    let copula = "다 고 며 면 면서 지 지만 자 니 니까 냐 던 든지 거나 라 라서 라면 라고 라는 라며 어서 어도 어야 므로 더라도";
+    let contracted = "인 인데 인지 인가 일까 일지 임 입니다 입니까 뿐이다 까지다";
+    for name in ["흙", "텃밭"] {
+        for tail in closed.split_whitespace() {
+            assert!(knows(name, tail), "{name}{tail}");
+        }
+        for tail in copula.split_whitespace() {
+            assert!(knows(name, &format!("이{tail}")), "{name}이{tail}");
+        }
+        for tail in contracted.split_whitespace().chain(["이었다", "이에요"]) {
+            assert!(knows(name, tail), "{name}{tail}");
+        }
+    }
+    for tail in open.split_whitespace().chain(copula.split_whitespace()) {
+        assert!(knows("물주기", tail), "물주기{tail}");
+    }
+    for tail in contracted.split_whitespace().chain(["였다", "예요"]) {
+        assert!(knows("물주기", tail), "물주기{tail}");
+    }
+    assert!(
+        knows("텃밭", "들은")
+            && knows("차", "들을")
+            && knows("물주기", "요")
+            && knows("흙", "일 것이다")
+    );
+    // Other words: a compound, a verb, a short word a one-syllable name begins.
+    for (name, tail) in [
+        ("흙", "길"),
+        ("흙", "일"),
+        ("흙", "냄새"),
+        ("차", "다"),
+        ("차", "고"),
+        ("차", "례"),
+        ("텃밭", "농사"),
+        ("물주기", "표"),
+        ("물주기", "했다"),
+    ] {
+        assert!(!knows(name, tail), "{name}{tail}");
+    }
+}
+
+#[test]
+fn a_readme_elsewhere_is_not_one_here() {
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file("README.md", "# Start\n")
+            .with_file("a/README.md", "# A\n"),
+    );
+    for text in ["See docs/README.md.", "See https://example.com/README.md"] {
+        assert!(prepare(&s, text, 4000).unwrap().links.is_empty(), "{text}");
+    }
+    let links = prepare(&s, "See a/README.md.", 4000).unwrap().links;
+    assert_eq!(links.len(), 1);
+}

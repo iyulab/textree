@@ -469,7 +469,13 @@ impl Names {
             }
             if out.len() == known && with_ending {
                 if let Some(slash) = word.rfind('/') {
-                    out.push((at, at + slash + 1, None));
+                    // Every folder may have a `README.md`: one elsewhere is not one here.
+                    let file = &word[slash + 1..];
+                    let end = match file.starts_with("readme.") || file.starts_with("index.") {
+                        true => word.len(),
+                        false => slash + 1,
+                    };
+                    out.push((at, at + end, None));
                 }
             }
         }
@@ -630,7 +636,7 @@ fn stands_alone(text: &str, start: usize, end: usize, name: &str) -> bool {
     let last = name.chars().next_back();
     if last.is_some_and(is_hangul) {
         let tail: String = text[end..].chars().take_while(|c| is_hangul(*c)).collect();
-        return only_particles(&tail, 3);
+        return joined_to(name, &tail, &text[end + tail.len()..]);
     }
     if last.is_some_and(words::is_paired) {
         return true;
@@ -638,27 +644,92 @@ fn stands_alone(text: &str, start: usize, end: usize, name: &str) -> bool {
     !joined(last, text[end..].chars().next())
 }
 
-/// Whether a tail of Hangul is what is joined to a noun: particles, a few of them in a row, or a
-/// form of the copula.
-fn only_particles(tail: &str, most: usize) -> bool {
+/// Whether a tail of Hangul is only what is joined to the noun before it: up to three particles
+/// in a row, then perhaps a form of the copula.
+fn joined_to(name: &str, tail: &str, next: &str) -> bool {
+    // `흙일` is a word of its own, `흙일 것이다` is not.
+    if tail == "일"
+        && [" 것", " 수", " 뿐", " 때"]
+            .iter()
+            .any(|n| next.starts_with(n))
+    {
+        return true;
+    }
+    inflected(name, tail, 3)
+}
+
+fn inflected(before: &str, tail: &str, most: usize) -> bool {
+    copula(before, tail)
+        || most > 0
+            && PARTICLES
+                .iter()
+                .filter_map(|p| Some((p, tail.strip_prefix(p)?)))
+                .any(|(p, rest)| inflected(&format!("{before}{p}"), rest, most - 1))
+}
+
+/// Whether a tail is nothing or the copula.
+fn copula(before: &str, tail: &str) -> bool {
+    if tail.is_empty() {
+        return true;
+    }
+    let one = is_syllable(before);
+    // It loses its first syllable after a vowel: `기록이다`, but `메모다`. With a name of one syllable
+    // that would be another word more often than not (`차다`, `차고`).
+    let open = before
+        .chars()
+        .next_back()
+        .is_some_and(|c| is_hangul(c) && (c as u32 - 0xAC00) % 28 == 0);
+    let ending = |rest: &str| {
+        ENDINGS
+            .iter()
+            .filter_map(|e| rest.strip_prefix(e))
+            .any(|rest| particles(rest, 2))
+    };
+    if tail.strip_prefix('이').is_some_and(ending) || open && !one && ending(tail) {
+        return true;
+    }
+    // Contracted with the ending, or in the past or future: nothing else begins like this.
+    if ["이었", "이겠", "이에요", "입니", "였", "예요"]
+        .iter()
+        .any(|p| tail.starts_with(p))
+    {
+        return true;
+    }
+    let forms: &[&str] = if one {
+        &["인", "일지", "일까", "임", "들"]
+    } else {
+        &["인", "일", "일지", "일까", "임", "들"]
+    };
+    forms
+        .iter()
+        .chain(&["인데", "인지", "인가"])
+        .filter_map(|f| tail.strip_prefix(f))
+        .any(|rest| particles(rest, 2))
+}
+
+fn particles(tail: &str, most: usize) -> bool {
     tail.is_empty()
         || most > 0
             && PARTICLES
                 .iter()
                 .filter_map(|p| tail.strip_prefix(p))
-                .any(|rest| only_particles(rest, most - 1))
+                .any(|rest| particles(rest, most - 1))
 }
 
 #[rustfmt::skip]
 const PARTICLES: &[&str] = &[
-    "가", "과", "께", "나", "는", "도", "든", "란", "랑", "로",
-    "를", "만", "뿐", "야", "에", "와", "은", "을", "의", "이",
-    "인", "같이", "까지", "대로", "라고", "라는", "라도", "라서", "로서",
-    "로써", "마다", "마저", "만큼", "밖에", "보다", "부터", "에게", "에서", "였다",
-    "였던", "예요", "으로", "이고", "이나", "이냐", "이니", "이다", "이든", "이라",
-    "이란", "이랑", "이며", "이면", "이야", "이자", "이죠", "인데", "인지", "조차",
-    "처럼", "커녕", "하고", "한테", "이니까", "이라고", "이라는", "이라도", "이라면", "이라서",
-    "이어서", "이었다", "이었던", "이에요", "이지만", "입니까", "입니다", "였습니다", "이었습니다",
+    "은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "로", "도", "만", "나", "랑", "야", "란", "든", "뿐", "께",
+    "으로", "에서", "에게", "한테", "께서", "까지", "부터", "보다", "처럼", "마다", "대로", "만큼", "마저", "조차", "밖에", "하고",
+    "커녕", "같이", "로서", "로써", "라도", "라는", "라고", "이나", "이란", "이랑", "이라", "나마", "이나마", "이라도", "이라는",
+    "이라고", "으로서", "으로써", "에게서", "한테서", "에다", "에다가", "쯤", "씩", "이든", "든지", "이든지", "야말로", "이야말로", "치고", "요", "이요",
+];
+
+/// What follows `이` of the copula.
+#[rustfmt::skip]
+const ENDINGS: &[&str] = &[
+    "다", "고", "며", "면", "면서", "지", "지만", "지요", "죠", "자", "니", "니까", "냐", "네", "네요", "던", "든", "든지", "거나",
+    "라", "라서", "라면", "라며", "라던", "어서", "어도", "어야", "여서", "여도", "여야", "므로", "더라도", "려면", "다만",
+    "기", "기에", "구나", "군요", "야", "라니",
 ];
 
 /// A clipped start of a document's first paragraph of text, for a one-line description.
