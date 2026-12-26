@@ -68,7 +68,8 @@ public abstract class DocumentTree
 
     /// <summary>
     /// Holds a text against a plan that files it: <c>missing</c>, its sentences that the plan does not write and no document
-    /// has; <c>added</c>, the sentences the plan writes that the text does not have; <c>placed</c>, where each sentence went, with
+    /// has; <c>added</c>, the sentences the plan writes that the text does not have; <c>unlinked</c>, the documents it names
+    /// that the plan neither writes to nor links, when there are any; <c>placed</c>, where each sentence went, with
     /// its line once the plan is applied. Words are compared, not meaning.
     /// </summary>
     public EngineResult Compare(JsonNode plan, string source, long maxTokens) =>

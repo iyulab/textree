@@ -9,10 +9,12 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use super::related::{link_as, Names};
 use super::sections;
 use super::size::Room;
 use super::{check_room, words, LookError};
 use crate::path::{fold, nfc};
+use crate::resolve::{Index, Resolution};
 use crate::{ChangeSet, Snapshot};
 
 mod light;
@@ -58,6 +60,18 @@ pub struct Placed {
     pub already: bool,
 }
 
+/// A document that the text names, and that the plan neither writes to nor links from what it
+/// writes. The word alone counts: a document can have the name of a common word.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unlinked {
+    /// The line of the text that names it.
+    pub line: usize,
+    /// The name as the text has it.
+    pub name: String,
+    /// The link that reads the same there.
+    pub link: String,
+}
+
 /// How many entries of each list are missing for lack of room.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct LeftOut {
@@ -65,6 +79,8 @@ pub struct LeftOut {
     pub missing: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub added: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub unlinked: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub placed: usize,
 }
@@ -79,6 +95,8 @@ pub struct Compared {
     pub note: &'static str,
     pub missing: Vec<Missing>,
     pub added: Vec<Added>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unlinked: Vec<Unlinked>,
     pub placed: Vec<Placed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left_out: Option<LeftOut>,
@@ -86,6 +104,11 @@ pub struct Compared {
 
 const NOTE: &str =
     "Words are compared, not meaning: a claim changed in the same words is not seen here.";
+/// The same when there are names without a link, for they are easily passed over.
+const NOTE_LINKS: &str =
+    "Words are compared, not meaning: a claim changed in the same words is not seen here. \
+     unlinked: where the text sends the reader to that document, what you write needs the link; \
+     where the name is only a common word, it does not.";
 
 /// Holds a text against a plan made for this hierarchy.
 pub fn compare(
@@ -201,16 +224,60 @@ pub fn compare(
             path: at.map(|a| a.0),
         })
         .collect();
+    let unlinked = unlinked(snapshot, plan, source);
     Ok(fitted(
         Compared {
-            note: NOTE,
+            note: if unlinked.is_empty() {
+                NOTE
+            } else {
+                NOTE_LINKS
+            },
             missing,
             added,
+            unlinked,
             placed,
             left_out: None,
         },
         max_tokens,
     ))
+}
+
+/// The documents a text names that a plan leaves without a link: each once, where it is named first.
+/// A name that several documents have is left out, for which is meant is open.
+fn unlinked(snapshot: &Snapshot, plan: &ChangeSet, source: &str) -> Vec<Unlinked> {
+    let source = source.trim_start_matches('\u{feff}');
+    let reading = crate::read_document(source, 0);
+    let mentions = Names::of(snapshot, false).in_text(source, 0, &reading);
+    if mentions.is_empty() {
+        return Vec::new();
+    }
+    let index = Index::new(&snapshot.nodes);
+    // A document the plan writes to has the news itself; one it takes away needs no link.
+    let mut settled: HashSet<String> = plan.deletes.iter().map(|d| d.path.clone()).collect();
+    for written in plan.creates.iter().chain(&plan.writes) {
+        settled.insert(written.path.clone());
+        // A link that stood there before says nothing about the text.
+        let old = snapshot.document(&written.path).map_or("", |d| d.1);
+        let (kept, _) = same_lines(old, &written.content);
+        let links = crate::read_document(&written.content, 0).links;
+        for link in links.iter().filter(|l| !kept.contains(&l.line)) {
+            if let Resolution::Target { path, .. } = index.resolve(&written.path, link) {
+                settled.insert(path);
+            }
+        }
+    }
+    mentions
+        .into_iter()
+        .filter_map(|m| {
+            let path = m.paths.into_iter().next()?;
+            let link = link_as(snapshot, &path, &m.name)?;
+            settled.insert(path).then_some(Unlinked {
+                line: m.line,
+                name: m.name,
+                link,
+            })
+        })
+        .collect()
 }
 
 /// Takes out what does not fit: of the places first, since the other two are what to look at.
@@ -219,10 +286,12 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
     room.take(&Compared {
         missing: Vec::new(),
         added: Vec::new(),
+        unlinked: Vec::new(),
         placed: Vec::new(),
         left_out: Some(LeftOut {
             missing: all.missing.len(),
             added: all.added.len(),
+            unlinked: all.unlinked.len(),
             placed: all.placed.len(),
         }),
         ..all.clone()
@@ -230,6 +299,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
     let left = LeftOut {
         missing: keep(&mut all.missing, &mut room, 2),
         added: keep(&mut all.added, &mut room, 2),
+        unlinked: keep(&mut all.unlinked, &mut room, 2),
         placed: keep(&mut all.placed, &mut room, 1),
     };
     all.left_out = (left != LeftOut::default()).then_some(left);

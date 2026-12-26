@@ -24,7 +24,7 @@
 //! | `related` | `path`, `section?`, `skip?`, `max_tokens` | `{path, related: [{path, title, why}], total, next?}` |
 //! | `broken` | `path?`, `skip?`, `max_tokens` | the links that do not resolve: `{broken: [{path, line, link}], total, next?, unreadable?}` |
 //! | `prepare` | `text`, `max_tokens` | what is already there about a new text: `{paragraphs, new, known, sections, folders, links, tags}` |
-//! | `compare` | `plan`, `source`, `max_tokens` | a text held against a plan that files it: `{note, missing: [{line, text, only}], added: [{path, line, text, only}], placed: [{line, text, path, at?, already?}], left_out?}`; words are compared, not meaning |
+//! | `compare` | `plan`, `source`, `max_tokens` | a text held against a plan that files it: `{note, missing: [{line, text, only}], added: [{path, line, text, only}], unlinked?: [{line, name, link}], placed: [{line, text, path, at?, already?}], left_out?}`; words are compared, not meaning |
 //! | `read_document` | `path` | `{path, text, headings, tags, links, backlinks}` |
 //! | `documents` | — | `{documents: [{path, text, headings}], unreadable: [{path, message}]}` — every readable document in one call |
 //! | `plan` | `operation` (or `operations`, several written-text operations as one plan), `policy?` | the plan (a change set, format 2) |

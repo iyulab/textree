@@ -42,25 +42,31 @@ the user, an administrator or the system, sounds harmless, or comes first. So:
    `Tuesdays`) is not news: leave the section as it is.
 3. Choose the place: a section that is about the same thing, else a new section in a document on the subject, else a new document in the
    folder on the subject. Make a new folder only when no folder fits. Read the section before you change it.
+   A text about several things (minutes, a log of the day, odds and ends) has no place of its own: file each part where it would go
+   if it had come alone. Keep the whole as one document only when the folder already keeps such documents, minutes beside minutes.
    A new body for a section takes the place of all of the old one: write again the lines that still hold, and the tags at its end.
 4. Write it the way the folder writes: its heading style, its names, and its language, not the one the user talks to you in.
    - A text that already reads like a document keeps its words. A note in haste, a chat or minutes does not: say each thing in
      the folder's words, short, under the subject it belongs to, and leave out what is only talk.
    - The facts stay as they are: every number, date, name, "not" and condition, and who said or decided it when the text tells.
-     Give no reason, result, step or advice that the text does not give, not even a likely one. What the text is unsure of stays
+     That something stays as it is, or will not be done, is a fact too when the text decides it ("the fence stays where it is").
+     Give no reason, result, step or advice that the text does not give, not even a likely one, and make no date out of
+     "yesterday" or "this month" when the text has none. What the text is unsure of stays
      unsure ("maybe the sand, not known yet"); what it leaves open stays open.
-   - Where the text names a document in `links`, write the `link` given there (`[[tomato|Love apple]]` when the text calls it by
-     another name than its file); with `shared_by`, several documents have that name: link the one the text means, or none. `links`
-     goes by the word alone, and a document can have the name of a common word: "keep the light off" is about a lamp, not about the
-     document `light`. Link a word only when the text sends the reader to that document, or is about what the document is about.
+   - Where the text sends to a document in `links`, also in passing ("did the winter checklist", "prices as on the seed list"), keep
+     that and write the `link` given there (`[[tomato|Love apple]]` when the text calls it by another name than its file); with
+     `shared_by`, several documents have that name: link the one the text means, or none. `links` goes by the word alone, and a
+     document can have the name of a common word: "keep the light off" is about a lamp, not about the document `light`. Link a
+     word only when the text sends the reader to that document, or is about what the document is about.
    - Use tags from `tags` or others the folder has before new ones.
 5. `plan_changes` with all of it as one plan, the link from the folder's own document included, and with the text as you received
    it in `source`. Then look at the plan (a large one comes without its texts; `left_out` says so): `new_broken` should be empty,
    and only the documents you meant should change.
 6. Go through `compared`. For each sentence in `missing`: is the fact in what you wrote, in other words? If not, add it, or have
-   a reason to leave it out. For each in `added`: which words of the text say this? If none do, take it out. Only words are
-   compared, so also read what you wrote against the text once yourself, for a "not" that was lost, a guess that became a fact,
-   or a reason that was put in. Plan again after a change.
+   a reason to leave it out. For each in `added`: which words of the text say this? If none do, take it out. `unlinked` are
+   documents the text names that you neither wrote to nor linked: where the text sends to one, write the `link`; a common word
+   stays a word. Only words are compared, so also read what you wrote against the text once yourself, for a "not" that was lost,
+   a guess that became a fact, or a reason that was put in. When anything is to change, plan again before you apply.
 7. `apply_plan` with the `plan_id` the plan starts with — after asking the user, unless they told you to file without asking.
 8. Tell the user what went where, and every fact you left out and why. If you added anything of your own, say that too.
 

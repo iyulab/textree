@@ -27,7 +27,7 @@ mod words;
 
 pub use answer::{answer, OPS};
 pub use broken::{broken, Broken, BrokenAt, BrokenRequest};
-pub use compare::{compare, Added, Compared, LeftOut, Missing, Placed};
+pub use compare::{compare, Added, Compared, LeftOut, Missing, Placed, Unlinked};
 pub use find::{find, Found, Hit, Query};
 pub use page::{read, OutlineEntry, Page, PageRequest};
 pub use prepare::{prepare, Named, Paragraph, Place, Prepared, Similar, Standing, Where};

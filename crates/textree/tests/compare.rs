@@ -257,3 +257,27 @@ fn a_sum_and_a_month_are_the_same_however_they_are_written() {
     );
     assert_eq!((c.missing, c.added), (vec![], vec![]));
 }
+
+#[test]
+fn a_document_the_text_names_and_the_plan_does_not_link_is_told() {
+    let s = garden();
+    let source = "호스 가격은 흙 문서에 적힌 대로.\n물주기는 그대로 둔다.\n";
+    let links = |ops: &[Op]| -> Vec<(usize, String)> {
+        let told = held(&s, ops, source).unlinked;
+        told.into_iter().map(|u| (u.line, u.link)).collect()
+    };
+    let plain = append("텃밭/텃밭.md", "\n- 호스 가격은 흙 문서대로.\n");
+    let both = [(1, "[[흙]]".to_string()), (2, "[[물주기]]".to_string())];
+    // That the folder's own document has a list of links to all of them does not count.
+    assert_eq!(links(&[plain]), both);
+    let alone = add(
+        "텃밭/호스.md",
+        "# 호스\n\n- 가격은 흙 문서대로. 물주기는 그대로.\n",
+    );
+    assert_eq!(links(std::slice::from_ref(&alone)), both);
+    // One that gets a line of its own needs no link, and a linked one is done.
+    let own = append("텃밭/물주기.md", "\n- 그대로 둔다.\n");
+    let linked = add("텃밭/호스.md", "# 호스\n\n- 가격은 [[흙]] 문서대로.\n");
+    assert_eq!(links(&[alone, own.clone()]), [(1, "[[흙]]".to_string())]);
+    assert_eq!(links(&[linked, own]), []);
+}
