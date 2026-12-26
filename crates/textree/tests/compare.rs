@@ -210,3 +210,37 @@ fn any_character_can_stand_in_a_text() {
     let text: Vec<String> = all.chunks(512).map(|c| c.iter().collect()).collect();
     let _ = held(&s, &[add("odd.md", "x\n")], &text.join("\n"));
 }
+
+#[test]
+fn a_part_of_a_sentence_that_is_left_out_is_named() {
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "\n## Hose\n\nThe tap by the shed drips.\n",
+        )],
+        "notes, garden\nshed tap drips, cucumber seedlings wilted\n",
+    );
+    // The line that only names the note is not one of them.
+    let lines: Vec<usize> = c.missing.iter().map(|m| m.line).collect();
+    assert_eq!(lines, [2]);
+    assert_eq!(only(&c), ["cucumber", "seedlings", "wilted"]);
+    assert_eq!(c.added, []);
+}
+
+#[test]
+fn what_is_not_found_of_one_line_is_one_entry() {
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "\n(3) Donkeys trampled everything. Insurance refused compensation. See [[흙]].\n",
+        )],
+        "tap drips\n",
+    );
+    assert_eq!(c.added.len(), 1, "{:?}", c.added);
+    assert_eq!(
+        c.added[0].text,
+        "Donkeys trampled everything. Insurance refused compensation."
+    );
+}

@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::words::is_paired;
+use super::light::{is_light_english, is_light_korean, one_syllable};
 use crate::path::nfc;
 
 /// What a word is.
@@ -27,6 +28,8 @@ struct Word {
     light: bool,
     /// Written as a name: in quotes, with a capital inside a sentence, or as a linked document.
     name: bool,
+    /// Which part of its sentence it is in, between commas and the like.
+    part: usize,
 }
 
 /// A sentence, or a line that has no full sentence.
@@ -67,44 +70,67 @@ pub(super) struct Gaps {
     open: usize,
     /// How many were in the first pool.
     own: usize,
+    /// No other sentence of its line has a word in the first pool.
+    alone: bool,
+    line: usize,
     quiet: bool,
+    parts: Vec<Part>,
 }
 
 /// A sentence is found when at least this part of its words is.
-const KEPT: f64 = 0.34;
-/// A written sentence says what the text does when at least this part of its words is there. It is more,
-/// since what is written again says a thing with more words than a note.
-const SAID: f64 = 0.41;
+const KEPT: f64 = 0.41;
 /// Fewer words than this say too little, unless one is a number, a date or a name.
 const FEW: usize = 3;
+
+/// The words of one part of a sentence.
+#[derive(Clone, Copy, Default)]
+struct Part {
+    counted: usize,
+    open: usize,
+    own: usize,
+}
 
 impl Gaps {
     fn found(&self) -> f64 {
         (self.counted - self.open) as f64 / (self.counted as f64)
     }
 
-    /// Nothing of the sentence itself is there, only words of what stands around.
-    fn is_bare(&self) -> bool {
-        self.own == 0 && self.open >= 2 && self.counted >= FEW
-    }
-
-    /// Whether a sentence of the text is gone.
+    /// Whether a sentence of the text is gone. A note says more than one thing in a sentence, so a part of
+    /// it is looked at by itself.
     pub fn is_lost(&self) -> bool {
-        self.is_gap(KEPT)
+        let gone = |p: &Part| p.own == 0 && p.open >= 1 && p.counted >= 2;
+        // One word of three may be there by chance.
+        let thin = self.own <= 1 && self.open >= 2 && self.counted == FEW;
+        !self.quiet && (self.is_gap() || thin || self.parts.iter().any(gone))
     }
 
     /// Whether a written sentence says something the text does not.
     pub fn is_new(&self) -> bool {
-        self.is_gap(SAID)
+        // One that stands beside a sentence that is found leads over to it, or goes on about it.
+        let bare = self.alone && self.own == 0 && self.open >= 2;
+        !self.quiet && (self.is_gap() || bare)
     }
 
-    fn is_gap(&self, enough: f64) -> bool {
-        !self.quiet && (self.firm || self.is_bare() || self.open >= FEW && self.found() < enough)
+    fn is_gap(&self) -> bool {
+        self.firm || self.open >= FEW && self.found() < KEPT
     }
 
     /// Whether what a document has is the sentence itself in other words.
     pub fn is_there(&self) -> bool {
         !self.firm && (self.open == 0 || self.found() >= 0.75)
+    }
+}
+
+/// Looks at the sentences of each line together: which stand beside one that is found.
+pub(super) fn beside_each_other(gaps: &mut [Gaps]) {
+    let with: Vec<(usize, usize)> = gaps
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.own > 0)
+        .map(|(i, g)| (i, g.line))
+        .collect();
+    for (i, g) in gaps.iter_mut().enumerate() {
+        g.alone = !with.iter().any(|(j, line)| *j != i && *line == g.line);
     }
 }
 
@@ -123,7 +149,10 @@ impl Unit {
             counted: 0,
             open: 0,
             own: 0,
+            alone: true,
+            line: self.line,
             quiet: self.heading || self.only_links,
+            parts: vec![Part::default(); self.words.last().map_or(0, |w| w.part) + 1],
         };
         for word in self.words.iter().filter(|w| !w.light) {
             // 여섯 where there is a 6 is there, and says too little to tell where.
@@ -134,6 +163,9 @@ impl Unit {
             out.counted += 1;
             let own = pool.has(word);
             out.own += usize::from(own);
+            let part = &mut out.parts[word.part];
+            part.counted += 1;
+            part.own += usize::from(own);
             if own
                 || beside.is_some_and(|p| p.has(word))
                 || firm && firmly.is_some_and(|p| p.has(word))
@@ -141,6 +173,7 @@ impl Unit {
                 continue;
             }
             out.open += 1;
+            out.parts[word.part].open += 1;
             out.firm |= firm;
             if !out.words.contains(&word.raw) {
                 out.words.push(word.raw.clone());
@@ -292,16 +325,6 @@ impl Pool {
     }
 }
 
-/// A Korean word of one syllable, or that with a particle: `흙`, `흙이`, `흙에서`.
-fn one_syllable(word: &str) -> bool {
-    const PARTICLES: [&str; 24] = [
-        "", "은", "는", "이", "가", "을", "를", "의", "에", "엔", "도", "로", "으로", "만", "와",
-        "과", "에서", "에는", "에도", "까지", "부터", "이나", "보다", "들",
-    ];
-    let mut chars = word.chars();
-    chars.next().is_some() && PARTICLES.contains(&chars.as_str())
-}
-
 /// The numbers a word stands for besides itself.
 fn spelled(word: &Word) -> Vec<String> {
     let n = match word.kind {
@@ -309,7 +332,17 @@ fn spelled(word: &Word) -> Vec<String> {
         Kind::Paired => korean_number(&word.form),
         Kind::Number => None,
     };
-    n.map(|n| n.to_string()).into_iter().collect()
+    // `sat` in a hasty note may be the day.
+    let day = match word.form.as_str() {
+        "sat" => Some("day saturday"),
+        "sun" => Some("day sunday"),
+        "wed" => Some("day wednesday"),
+        _ => None,
+    };
+    n.map(|n| n.to_string())
+        .into_iter()
+        .chain(day.map(str::to_string))
+        .collect()
 }
 
 fn number_word(word: &str) -> Option<u32> {
@@ -394,6 +427,12 @@ fn same_stem(a: &str, b: &str) -> bool {
 
 // ---- reading sentences ------------------------------------------------------------------------
 
+/// Words that a note is called by.
+const ENGLISH_NOTES: [&str; 10] = [
+    "notes", "note", "meeting", "mtg", "minutes", "recap", "log", "memo", "agenda", "summary",
+];
+const KOREAN_NOTES: [&str; 7] = ["메모", "기록", "회의", "모임", "받아쓰기", "정리", "일지"];
+
 /// The sentences of a text that was handed in.
 pub(super) fn units_of_text(text: &str) -> Vec<Unit> {
     let mut units = units_of_document(text);
@@ -415,6 +454,23 @@ pub(super) fn units_of_text(text: &str) -> Vec<Unit> {
                 && word.kind == Kind::Letters
                 && word.raw.starts_with(char::is_uppercase);
         }
+    }
+    // What a note is called says nothing of what is in it.
+    let first = text.lines().position(|l| !l.trim().is_empty());
+    let title = |u: &Unit| {
+        let called = |w: &Word| {
+            let form = w.form.as_str();
+            ENGLISH_NOTES.contains(&form) || KOREAN_NOTES.iter().any(|n| form.starts_with(n))
+        };
+        let number =
+            |w: &Word| w.kind == Kind::Number && w.raw.starts_with(|c: char| c.is_ascii_digit());
+        u.words.len() <= 7 && u.words.iter().any(called) && !u.words.iter().any(number)
+    };
+    if let Some(unit) = units
+        .first_mut()
+        .filter(|u| Some(u.line - 1) == first && title(u))
+    {
+        unit.heading = true;
     }
     let mut lines: HashMap<String, usize> = HashMap::new();
     for label in units.iter().filter_map(speaker) {
@@ -493,7 +549,13 @@ fn bare(line: &str) -> &str {
         let digits = next.len() - next.trim_start_matches(|c: char| c.is_ascii_digit()).len();
         let next = match next[digits..].strip_prefix(". ") {
             Some(item) if (1..=2).contains(&digits) => item.trim_start(),
-            _ => next,
+            _ => match next.strip_prefix('(').and_then(|n| n.split_once(')')) {
+                // So does `(3) `.
+                Some((n, item)) if n.len() <= 2 && n.chars().all(|c| c.is_ascii_digit()) => {
+                    item.trim_start()
+                }
+                _ => next,
+            },
         };
         if next == rest {
             return rest;
@@ -592,6 +654,9 @@ fn is_title(chars: &[char]) -> bool {
         && (is_paired(first) || first.is_uppercase() || first.is_ascii_digit())
 }
 
+/// What a part of a Korean sentence ends with.
+const ENDS: [&str; 5] = ["고", "지만", "는데", "은데", "니까"];
+
 fn words_of(sentence: &str) -> Words {
     let text = nfc(sentence);
     let chars: Vec<char> = text.chars().collect();
@@ -600,11 +665,19 @@ fn words_of(sentence: &str) -> Words {
     let mut titles = Vec::new();
     // A Latin word with a capital in a Korean sentence is a name wherever it stands.
     let mixed = chars.iter().any(|c| is_paired(*c));
+    // What a link leads to is a place of the hierarchy, not a thing said.
+    let mut linked = false;
     // Whether a capital here only says that a sentence starts.
     let mut opening = true;
+    let mut part = 0;
     while i < chars.len() {
         let c = chars[i];
         if !c.is_alphanumeric() {
+            linked = match c {
+                '[' if i > 0 && chars[i - 1] == '[' => true,
+                ']' | '|' => false,
+                _ => linked,
+            };
             let closing = match c {
                 '"' => Some('"'),
                 // Not the one in `Nonna's`.
@@ -627,6 +700,10 @@ fn words_of(sentence: &str) -> Words {
                 }
             }
             opening |= matches!(c, ':' | '(');
+            part += usize::from(matches!(
+                c,
+                ',' | ';' | '(' | ')' | '/' | '.' | '!' | '?' | '—' | '–'
+            ));
             i += 1;
             continue;
         }
@@ -669,7 +746,21 @@ fn words_of(sentence: &str) -> Words {
             i += 1;
         }
         let raw: String = chars[start..i].iter().collect();
-        out.push(word(kind, raw, opening && !mixed));
+        let ends = kind == Kind::Paired
+            && raw.chars().count() > 1
+            && ENDS.iter().any(|e| raw.ends_with(e));
+        let mut w = word(kind, raw, opening && !mixed);
+        w.part = part;
+        // 6개월, 95분인데: what is counted, joined to its number.
+        if kind == Kind::Paired && start > 0 && chars[start - 1].is_ascii_digit() && !w.name {
+            w.light = w.kind != Kind::Number;
+        }
+        if linked {
+            w.light = true;
+            w.name = false;
+        }
+        out.push(w);
+        part += usize::from(ends);
         opening = false;
     }
     titles.retain(|(_, at)| *at < out.len());
@@ -693,6 +784,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                 raw,
                 light: false,
                 name: false,
+                part: 0,
             }
         }
         Kind::Letters => {
@@ -704,14 +796,16 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                     raw,
                     light: false,
                     name: false,
+                    part: 0,
                 };
             }
-            let light = LIGHT.contains(&form.as_str()) || form.chars().count() < 2;
+            let light = is_light_english(&form) || form.chars().count() < 2;
             let capital = raw.chars().next().is_some_and(char::is_uppercase);
             Word {
                 kind,
                 light,
                 name: !light && capital && !opening,
+                part: 0,
                 form,
                 raw,
             }
@@ -725,6 +819,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                     raw,
                     light: false,
                     name: false,
+                    part: 0,
                 };
             }
             // 민수 씨, 민수씨한테: the name is what comes before.
@@ -735,8 +830,9 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
             let form: String = called.map_or_else(|| raw.clone(), |i| chars[..i].iter().collect());
             Word {
                 kind,
-                light: called.is_none() && light_korean(&raw),
+                light: called.is_none() && is_light_korean(&raw),
                 name: called.is_some(),
+                part: 0,
                 form,
                 raw,
             }
@@ -801,335 +897,3 @@ fn korean_day(chars: &[char]) -> Option<String> {
     ];
     named.then(|| format!("day {}", DAYS[day]))
 }
-
-fn light_korean(word: &str) -> bool {
-    const WHOLE: &[&str] = &[
-        "아",
-        "어",
-        "음",
-        "네",
-        "응",
-        "좀",
-        "이",
-        "그",
-        "저",
-        "것",
-        "거",
-        "수",
-        "및",
-        "또",
-        "더",
-        "안",
-        "못",
-        "때",
-        "참",
-        "다",
-        "잘",
-        "꼭",
-        "즉",
-        "뭐",
-        "왜",
-        "게",
-        "건",
-        "걸",
-        "듯",
-        "중",
-        "후",
-        "전",
-        "등",
-        "약",
-        "쯤",
-        "씨",
-        "님",
-        "ㅋㅋ",
-        "ㅎㅎ",
-        "ㅠㅠ",
-        "일단",
-        "암튼",
-        "아무튼",
-        "우선",
-        "에",
-        "은",
-        "는",
-        "가",
-        "을",
-        "를",
-        "의",
-        "도",
-        "로",
-        "와",
-        "과",
-        "다들",
-        "한",
-    ];
-    const START: &[&str] = &[
-        "그리고",
-        "그래서",
-        "근데",
-        "그런데",
-        "그냥",
-        "하지만",
-        "그러나",
-        "또는",
-        "있",
-        "없",
-        "하기",
-        "한다",
-        "했",
-        "해야",
-        "하는",
-        "하고",
-        "해서",
-        "됐",
-        "된다",
-        "되",
-        "같",
-        "이거",
-        "그거",
-        "그건",
-        "그래도",
-        "그대로",
-        "그날",
-        "그곳",
-        "거기",
-        "여기",
-        "이건",
-        "이제",
-        "이미",
-        "아직",
-        "지금",
-        "다시",
-        "계속",
-        "대신",
-        "가장",
-        "제일",
-        "젤",
-        "완전",
-        "모두",
-        "전부",
-        "너무",
-        "어느",
-        "어떤",
-        "앞으로",
-        "된",
-        "않",
-        "것",
-        "거",
-        // Saying that something is not known, or why, is not a thing said of it.
-        "우리가",
-        "우리는",
-        "모르",
-        "모른",
-        "모름",
-        "몰라",
-        "때문",
-        "탓",
-        "이유",
-        "생각",
-        "문제",
-    ];
-    WHOLE.contains(&word)
-        || START.iter().any(|s| word.starts_with(s))
-        || word.chars().all(|c| matches!(c as u32, 0x3130..=0x318F))
-}
-
-const LIGHT: &[&str] = &[
-    "a",
-    "about",
-    "above",
-    "after",
-    "again",
-    "all",
-    "also",
-    "am",
-    "an",
-    "and",
-    "any",
-    "anyway",
-    "are",
-    "aren",
-    "as",
-    "at",
-    "be",
-    "because",
-    "been",
-    "before",
-    "being",
-    "btw",
-    "but",
-    "by",
-    "can",
-    "could",
-    "did",
-    "do",
-    "does",
-    "doesn",
-    "don",
-    "for",
-    "from",
-    "get",
-    "gets",
-    "go",
-    "goes",
-    "going",
-    "gonna",
-    "got",
-    "had",
-    "has",
-    "have",
-    "he",
-    "her",
-    "here",
-    "him",
-    "his",
-    "how",
-    "if",
-    "in",
-    "into",
-    "is",
-    "isn",
-    "it",
-    "its",
-    "just",
-    "let",
-    "lets",
-    "like",
-    "ll",
-    "may",
-    "maybe",
-    "me",
-    "might",
-    "more",
-    "most",
-    "much",
-    "must",
-    "my",
-    "no",
-    "not",
-    "now",
-    "of",
-    "off",
-    "oh",
-    "ok",
-    "okay",
-    "on",
-    "or",
-    "other",
-    "our",
-    "out",
-    "over",
-    "per",
-    "please",
-    "re",
-    "really",
-    "s",
-    "say",
-    "says",
-    "she",
-    "should",
-    "so",
-    "some",
-    "still",
-    "such",
-    "t",
-    "than",
-    "that",
-    "the",
-    "their",
-    "them",
-    "then",
-    "there",
-    "these",
-    "they",
-    "thing",
-    "things",
-    "this",
-    "those",
-    "to",
-    "too",
-    "up",
-    "us",
-    "ve",
-    "very",
-    "was",
-    "wasn",
-    "way",
-    "we",
-    "well",
-    "were",
-    "what",
-    "when",
-    "where",
-    "which",
-    "while",
-    "who",
-    "will",
-    "with",
-    "won",
-    "would",
-    "yeah",
-    "yes",
-    "yet",
-    "you",
-    "your",
-    "anyone",
-    "anything",
-    "everybody",
-    "everyone",
-    "nothing",
-    "somebody",
-    "someone",
-    "something",
-    // Saying that something is not known, or that someone said it, is not a thing said of it.
-    "according",
-    "almost",
-    "another",
-    "cannot",
-    "certain",
-    "clear",
-    "each",
-    "either",
-    "every",
-    "everything",
-    "guess",
-    "idea",
-    "idk",
-    "instead",
-    "knew",
-    "know",
-    "known",
-    "knows",
-    "nobody",
-    "perhaps",
-    "possibly",
-    "probably",
-    "said",
-    "seem",
-    "seems",
-    "sure",
-    "tell",
-    "think",
-    "though",
-    "told",
-    "uncertain",
-    "unclear",
-    "unknown",
-    "unsure",
-    "whether",
-    "yours",
-    "mine",
-    // Units are said by their numbers.
-    "hour",
-    "hours",
-    "hr",
-    "hrs",
-    "min",
-    "mins",
-    "minute",
-    "minutes",
-    "sec",
-    "secs",
-    "second",
-    "seconds",
-    "wk",
-];

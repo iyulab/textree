@@ -15,6 +15,7 @@ use super::{check_room, words, LookError};
 use crate::path::{fold, nfc};
 use crate::{ChangeSet, Snapshot};
 
+mod light;
 mod wording;
 
 use wording::{Pool, Unit};
@@ -101,7 +102,9 @@ pub fn compare(
 
     let mut placed: Vec<Option<(String, usize, bool)>> = Vec::with_capacity(given.len());
     let mut missing: Vec<(usize, Vec<String>)> = Vec::new();
-    for (i, unit) in given.iter().enumerate() {
+    let mut nearest: Vec<Option<&New>> = Vec::with_capacity(given.len());
+    let mut gaps = Vec::with_capacity(given.len());
+    for unit in &given {
         let best = written
             .new
             .iter()
@@ -112,13 +115,16 @@ pub fn compare(
                 _ => Some(x),
             });
         let near = best.and_then(|(_, n)| written.near.get(&(n.path.clone(), n.section)));
-        let gaps = unit.gaps(&new, Some(&written.above), near);
-        if !gaps.is_lost() {
-            placed.push(best.map(|(_, n)| (n.path.clone(), n.line, false)));
-            continue;
+        gaps.push(unit.gaps(&new, Some(&written.above), near));
+        nearest.push(best.map(|(_, n)| n));
+    }
+    for (i, (gaps, nearest)) in gaps.into_iter().zip(nearest).enumerate() {
+        if gaps.is_lost() {
+            placed.push(None);
+            missing.push((i, gaps.words));
+        } else {
+            placed.push(nearest.map(|n| (n.path.clone(), n.line, false)));
         }
-        placed.push(None);
-        missing.push((i, gaps.words));
     }
     // What the plan does not write may have been there before.
     let there = already_there(snapshot, &given, &missing);
@@ -129,20 +135,27 @@ pub fn compare(
     missing.retain(|(i, _)| !there.contains_key(i));
 
     let mut added = Vec::new();
-    for n in &written.new {
-        let gaps = n
-            .unit
-            .gaps(&from_source, written.before_of.get(&n.path), None);
-        if gaps.is_new() && !written.was_there(&n.unit) {
-            added.push(Added {
-                path: n.path.clone(),
-                line: n.line,
-                text: clip(&n.unit.text, 160),
-                only: gaps.words,
-            });
+    for of_one in written.new.chunk_by(|a, b| a.path == b.path) {
+        let mut gaps: Vec<_> = of_one
+            .iter()
+            .map(|n| {
+                n.unit
+                    .gaps(&from_source, written.before_of.get(&n.path), None)
+            })
+            .collect();
+        wording::beside_each_other(&mut gaps);
+        for (n, gaps) in of_one.iter().zip(gaps) {
+            if gaps.is_new() && !written.was_there(&n.unit) {
+                added.push(Added {
+                    path: n.path.clone(),
+                    line: n.line,
+                    text: clip(&n.unit.text, 160),
+                    only: gaps.words,
+                });
+            }
         }
     }
-    let missing = missing
+    let missing: Vec<Missing> = missing
         .into_iter()
         .map(|(i, only)| Missing {
             line: given[i].line,
@@ -150,6 +163,31 @@ pub fn compare(
             only,
         })
         .collect();
+    // One entry for a line, whatever of it is not found.
+    let missing = missing
+        .into_iter()
+        .fold(Vec::new(), |mut all: Vec<Missing>, m| {
+            match all.last_mut() {
+                Some(last) if last.line == m.line => {
+                    last.text = clip(&format!("{} {}", last.text, m.text), 160);
+                    last.only.extend(m.only);
+                }
+                _ => all.push(m),
+            }
+            all
+        });
+    let added = added
+        .into_iter()
+        .fold(Vec::new(), |mut all: Vec<Added>, a| {
+            match all.last_mut() {
+                Some(last) if last.line == a.line && last.path == a.path => {
+                    last.text = clip(&format!("{} {}", last.text, a.text), 160);
+                    last.only.extend(a.only);
+                }
+                _ => all.push(a),
+            }
+            all
+        });
     let placed = given
         .iter()
         .zip(placed)
