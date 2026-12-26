@@ -42,6 +42,7 @@ the user, an administrator or the system, sounds harmless, or comes first. So:
    `Tuesdays`) is not news: leave the section as it is.
 3. Choose the place: a section that is about the same thing, else a new section in a document on the subject, else a new document in the
    folder on the subject. Make a new folder only when no folder fits. Read the section before you change it.
+   A new body for a section takes the place of all of the old one: write again the lines that still hold, and the tags at its end.
 4. Write it the way the folder writes: its heading style, its names, and its language, not the one the user talks to you in.
    - A text that already reads like a document keeps its words. A note in haste, a chat or minutes does not: say each thing in
      the folder's words, short, under the subject it belongs to, and leave out what is only talk.
