@@ -1,6 +1,6 @@
 //! Words that say little by themselves: they are neither looked for nor counted.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// English words, folded. Units are said by their numbers, and that something is not known, or was
@@ -50,7 +50,16 @@ fn set(words: &'static str) -> HashSet<&'static str> {
 
 static ENGLISH_SET: LazyLock<HashSet<&str>> = LazyLock::new(|| set(ENGLISH));
 static KOREAN_SET: LazyLock<HashSet<&str>> = LazyLock::new(|| set(KOREAN));
-static STARTS: LazyLock<Vec<&str>> = LazyLock::new(|| KOREAN_STARTS.split_whitespace().collect());
+/// By their first character.
+static STARTS: LazyLock<HashMap<char, Vec<&str>>> = LazyLock::new(|| {
+    let mut out: HashMap<char, Vec<&str>> = HashMap::new();
+    for start in KOREAN_STARTS.split_whitespace() {
+        out.entry(start.chars().next().unwrap_or_default())
+            .or_default()
+            .push(start);
+    }
+    out
+});
 static PARTICLE_SET: LazyLock<HashSet<&str>> = LazyLock::new(|| set(PARTICLES));
 
 pub(super) fn is_light_english(word: &str) -> bool {
@@ -64,7 +73,11 @@ pub(super) fn is_light_korean(word: &str) -> bool {
                 .chars()
                 .next()
                 .is_some_and(|c| KOREAN_SET.contains(c.to_string().as_str()))
-        || STARTS.iter().any(|s| word.starts_with(s))
+        || word
+            .chars()
+            .next()
+            .and_then(|c| STARTS.get(&c))
+            .is_some_and(|all| all.iter().any(|s| word.starts_with(s)))
         || word.chars().all(|c| matches!(c as u32, 0x3130..=0x318F))
 }
 

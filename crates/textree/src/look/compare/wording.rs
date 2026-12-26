@@ -1,6 +1,7 @@
 //! Sentences and their words, compared loosely: a word may have another ending, a number may be
 //! written out, but a number, a date or a name has to be there.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::super::words::is_paired;
@@ -48,13 +49,14 @@ pub(super) struct Unit {
 
 /// The words a sentence is looked for in.
 pub(super) struct Pool {
-    exact: HashSet<(Kind, String)>,
+    exact: [HashSet<String>; 3],
     /// Words by their first character.
     starts: HashMap<char, Vec<String>>,
     /// Pairs of characters inside words of [`Kind::Paired`].
     pairs: HashSet<[char; 2]>,
-    /// The sentences without spaces and marks.
-    joined: Vec<String>,
+    texts: Vec<String>,
+    /// The sentences without spaces and marks, once a title is looked for.
+    joined: OnceCell<Vec<String>>,
     dates: HashSet<String>,
     /// Hours said after noon, so that `7 pm` is also 19.
     evening: bool,
@@ -114,11 +116,6 @@ impl Gaps {
     fn is_gap(&self) -> bool {
         self.firm || self.open >= FEW && self.found() < KEPT
     }
-
-    /// Whether what a document has is the sentence itself in other words.
-    pub fn is_there(&self) -> bool {
-        !self.firm && (self.open == 0 || self.found() >= 0.75)
-    }
 }
 
 /// Looks at the sentences of each line together: which stand beside one that is found.
@@ -138,6 +135,50 @@ impl Unit {
     /// How it compares with another sentence that may be the same.
     pub fn comparable(&self) -> String {
         super::same_form(&self.text)
+    }
+
+    /// What [`Unit::is_there`] cannot do without: any form of a word starts with the same two characters.
+    pub fn needs(&self) -> Needs {
+        let starts = self.words.iter().filter_map(|w| {
+            let free = match w.kind {
+                // Hours, and what is also written in words, have more than one form.
+                Kind::Number => !w.form.parse().is_ok_and(|n: u32| {
+                    (24..1_000).contains(&n) && n % 100 != 0 && !(n < 70 && n % 10 == 0)
+                }),
+                Kind::Letters => number_word(&w.form).is_some(),
+                Kind::Paired => {
+                    !w.name && (one_syllable(&w.form) || korean_number(&w.form).is_some())
+                }
+            };
+            let mut chars = w.form.chars().flat_map(small);
+            let start = [chars.next()?, chars.next()?];
+            (!w.light && !free).then_some((start, w.name || w.kind == Kind::Number))
+        });
+        Needs {
+            starts: starts.collect(),
+            counted: self.words.iter().filter(|w| !w.light).count(),
+        }
+    }
+
+    /// Whether what a document has is the sentence itself in other words. Stops at the first sign that
+    /// it is not, since most places that share a word with a sentence are not it.
+    pub fn is_there(&self, pool: &Pool) -> bool {
+        let looked_for = |w: &&Word| {
+            !w.light && !(w.kind == Kind::Paired && !w.name && pool.has_number(&w.form))
+        };
+        let counted = self.words.iter().filter(|w| !w.light).count();
+        let mut open = 0;
+        for word in self.words.iter().filter(looked_for) {
+            if pool.has(word) {
+                continue;
+            }
+            open += 1;
+            if word.kind == Kind::Number || word.name || open * 4 > counted {
+                return false;
+            }
+        }
+        let gaps = self.gaps(pool, None, None);
+        !gaps.firm && (gaps.open == 0 || gaps.found() >= 0.75)
     }
 
     /// The words that are neither in the pool nor in the one beside it. A number or a name may also be
@@ -183,7 +224,7 @@ impl Unit {
         let titles = self
             .titles
             .iter()
-            .filter(|(t, _)| !either(&|p| p.joined.iter().any(|j| j.contains(t.as_str()))));
+            .filter(|(t, _)| !either(&|p| p.has_title(t)));
         let dates = self
             .dates
             .iter()
@@ -199,9 +240,69 @@ impl Unit {
     }
 }
 
-/// How much of the shorter of two sentences is in the other, more for more words.
-pub(super) fn overlap(a: &Unit, b: &Unit) -> f64 {
-    let pool = Pool::of(std::iter::once(b));
+/// The pairs of characters in a text, read without cutting it into words. It may say that a pair is there
+/// that is not, never the other way round.
+pub(super) struct Pairs([u64; 512]);
+
+impl Pairs {
+    pub fn of(text: &str) -> Pairs {
+        let mut out = Pairs([0; 512]);
+        let mut last = None;
+        for c in nfc(text).chars().flat_map(small) {
+            if let Some(last) = last.replace(c) {
+                let (at, bit) = Pairs::place([last, c]);
+                out.0[at] |= bit;
+            }
+        }
+        out
+    }
+
+    fn has(&self, pair: [char; 2]) -> bool {
+        let (at, bit) = Pairs::place(pair);
+        self.0[at] & bit != 0
+    }
+
+    fn place([a, b]: [char; 2]) -> (usize, u64) {
+        let n = (a as u32)
+            .wrapping_mul(0x9E37_79B1)
+            .wrapping_add(b as u32)
+            .wrapping_mul(0x85EB_CA6B)
+            >> 17;
+        ((n >> 6) as usize, 1 << (n & 63))
+    }
+}
+
+/// A character in lower case, with one form of the Greek letter that has two.
+fn small(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase().map(|c| if c == 'ς' { 'σ' } else { c })
+}
+
+/// What a sentence needs of a place that has it: see [`Unit::needs`].
+pub(super) struct Needs {
+    /// How words start, and whether the sentence is not there without that word.
+    starts: Vec<([char; 2], bool)>,
+    counted: usize,
+}
+
+impl Needs {
+    /// Whether a place with these pairs may have the sentence. When not, it does not.
+    pub fn may_be_in(&self, pairs: &Pairs) -> bool {
+        let mut open = 0;
+        for (start, firm) in &self.starts {
+            if !pairs.has(*start) {
+                open += 1;
+                if *firm || open * 4 > self.counted {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+/// How much of the shorter of two sentences is in the other, more for more words. The pool is that of
+/// the second sentence alone.
+pub(super) fn overlap(a: &Unit, b: &Unit, pool: &Pool) -> f64 {
     let counted = a.words.iter().filter(|w| !w.light);
     let (mut all, mut shared) = (0.0, 0.0);
     for word in counted {
@@ -225,25 +326,27 @@ pub(super) fn overlap(a: &Unit, b: &Unit) -> f64 {
 impl Pool {
     pub fn of<'a>(units: impl Iterator<Item = &'a Unit>) -> Pool {
         let mut pool = Pool {
-            exact: HashSet::new(),
+            exact: Default::default(),
             starts: HashMap::new(),
             pairs: HashSet::new(),
-            joined: Vec::new(),
+            texts: Vec::new(),
+            joined: OnceCell::new(),
             dates: HashSet::new(),
             evening: false,
         };
         let mut all = Vec::new();
         for unit in units {
-            pool.joined.push(joined(&unit.text));
+            pool.texts.push(unit.text.clone());
             pool.dates.extend(unit.dates.iter().map(|(d, _)| d.clone()));
             all.extend(&unit.words);
         }
         for word in all {
-            if !pool.exact.insert((word.kind, word.form.clone())) {
+            if pool.is(word.kind, &word.form) {
                 continue;
             }
+            pool.exact[word.kind as usize].insert(word.form.clone());
             for n in spelled(word) {
-                pool.exact.insert((Kind::Number, n));
+                pool.exact[Kind::Number as usize].insert(n);
             }
             let chars: Vec<char> = word.form.chars().collect();
             if word.kind == Kind::Paired {
@@ -266,13 +369,26 @@ impl Pool {
         pool
     }
 
+    fn has_title(&self, title: &str) -> bool {
+        let all = || self.texts.iter().map(|t| joined(t)).collect::<Vec<_>>();
+        self.joined
+            .get_or_init(all)
+            .iter()
+            .any(|j| j.contains(title))
+    }
+
+    /// Whether a word of a kind is there as it is.
+    fn is(&self, kind: Kind, form: &str) -> bool {
+        self.exact[kind as usize].contains(form)
+    }
+
     /// Whether a Korean number word is there as a number.
     fn has_number(&self, word: &str) -> bool {
-        korean_number(word).is_some_and(|n| self.exact.contains(&(Kind::Number, n.to_string())))
+        korean_number(word).is_some_and(|n| self.is(Kind::Number, &n.to_string()))
     }
 
     fn has(&self, word: &Word) -> bool {
-        if self.exact.contains(&(word.kind, word.form.clone())) {
+        if self.is(word.kind, &word.form) {
             return true;
         }
         match word.kind {
@@ -280,13 +396,13 @@ impl Pool {
                 let Ok(n) = word.form.parse::<u32>() else {
                     return false;
                 };
-                let there = |n: u32| self.exact.contains(&(Kind::Number, n.to_string()));
+                let there = |n: u32| self.is(Kind::Number, &n.to_string());
                 (13..24).contains(&n) && self.evening && there(n - 12)
                     || (1..12).contains(&n) && there(n + 12)
             }
             Kind::Letters => {
                 if let Some(n) = number_word(&word.form) {
-                    if self.exact.contains(&(Kind::Number, n.to_string())) {
+                    if self.is(Kind::Number, &n.to_string()) {
                         return true;
                     }
                 }
@@ -498,6 +614,15 @@ pub(super) fn units_of_document(text: &str) -> Vec<Unit> {
         .filter(|r| r.start == 0)
         .map_or(0, |r| text[..r.end].matches('\n').count() + 1);
     let headings: HashSet<usize> = reading.headings.iter().map(|h| h.line).collect();
+    units_of_lines(text, skip, &headings)
+}
+
+/// The sentences of a piece of a document that has no heading and no front matter.
+pub(super) fn units_of_block(text: &str) -> Vec<Unit> {
+    units_of_lines(text, 0, &HashSet::new())
+}
+
+fn units_of_lines(text: &str, skip: usize, headings: &HashSet<usize>) -> Vec<Unit> {
     let mut out = Vec::new();
     for (i, line) in text.lines().enumerate().skip(skip) {
         for sentence in sentences(bare(line)) {
@@ -956,4 +1081,40 @@ fn korean_day(chars: &[char]) -> Option<String> {
         "sunday",
     ];
     named.then(|| format!("day {}", DAYS[day]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_that_has_a_sentence_is_never_passed_over() {
+        let texts = [
+            "The fee went from 3만원 to 35,000 on 4 March, Ana says.",
+            "Fee is 30000 won, raised in march by ana",
+            "Adjusted the closing time; doors close at 19:00",
+            "adjusts closing, door closes 7 pm",
+            "여섯 명이 흙을 만졌고 물주기는 화요일로 옮겼다.",
+            "6명이 흙에서 물주기를 화요일에 했다",
+            "ÉCOLE ouverte, ΟΔΟΣ 48",
+            "école ouvertes οδός 48",
+            "《느린 정원》 48쪽을 다 읽었다",
+            "느린정원 48쪽 읽음",
+            "twelve chairs and 12 lamps, half left",
+            "12 chair, 30 lamp",
+        ];
+        let mut there = 0;
+        for a in texts {
+            for b in texts {
+                let units = units_of_block(b);
+                let pool = Pool::of(units.iter());
+                for unit in units_of_text(a) {
+                    let found = unit.is_there(&pool);
+                    there += usize::from(found);
+                    assert!(!found || unit.needs().may_be_in(&Pairs::of(b)), "{a} / {b}");
+                }
+            }
+        }
+        assert!(there > texts.len(), "{there}");
+    }
 }

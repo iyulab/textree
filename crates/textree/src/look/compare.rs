@@ -99,6 +99,7 @@ pub fn compare(
     let written = Written::of(snapshot, plan);
     let from_source = Pool::of(given.iter());
     let new = Pool::of(written.new.iter().map(|n| &n.unit));
+    let of_each = pools(written.new.iter().map(|n| &n.unit));
 
     let mut placed: Vec<Option<(String, usize, bool)>> = Vec::with_capacity(given.len());
     let mut missing: Vec<(usize, Vec<String>)> = Vec::new();
@@ -108,7 +109,8 @@ pub fn compare(
         let best = written
             .new
             .iter()
-            .map(|n| (wording::overlap(unit, &n.unit), n))
+            .zip(&of_each)
+            .map(|(n, pool)| (wording::overlap(unit, &n.unit, pool), n))
             .filter(|(score, _)| *score > 0.0)
             .fold(None, |best: Option<(f64, &New)>, x| match best {
                 Some(b) if b.0 >= x.0 => Some(b),
@@ -395,13 +397,17 @@ fn same_lines(old: &str, new: &str) -> (HashSet<usize>, Vec<usize>) {
     (kept, moved)
 }
 
+/// The words of each sentence by itself.
+fn pools<'a>(units: impl Iterator<Item = &'a Unit>) -> Vec<Pool> {
+    units.map(|u| Pool::of(std::iter::once(u))).collect()
+}
+
 /// The sentences of the text that some place of the hierarchy has already, by their number.
 fn already_there(
     snapshot: &Snapshot,
     given: &[Unit],
     open: &[(usize, Vec<String>)],
 ) -> HashMap<usize, (String, usize)> {
-    let mut best: HashMap<usize, (f64, String, usize)> = HashMap::new();
     if open.is_empty() {
         return HashMap::new();
     }
@@ -412,41 +418,92 @@ fn already_there(
             users.entry(term).or_default().push(n);
         }
     }
-    for (path, text, _, _) in snapshot.documents() {
+    let needs: Vec<_> = open.iter().map(|(i, _)| given[*i].needs()).collect();
+    let documents: Vec<(&str, &str)> = snapshot.documents().map(|d| (d.0, d.1)).collect();
+    let look = |documents: &[(&str, &str)]| places(documents, given, open, &users, &needs);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let parts: Vec<Places> = if threads == 1 || documents.len() < 100 {
+        vec![look(&documents)]
+    } else {
+        std::thread::scope(|s| {
+            let look = &look;
+            let running: Vec<_> = documents
+                .chunks(documents.len().div_ceil(threads))
+                .map(|part| s.spawn(move || look(part)))
+                .collect();
+            running
+                .into_iter()
+                .map(|one| one.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        })
+    };
+    // Of places that are as good, the first one, as if one thread had looked.
+    let mut best = Places::new();
+    for (i, found) in parts.into_iter().flatten() {
+        if best.get(&i).map_or(true, |b| found.0 > b.0) {
+            best.insert(i, found);
+        }
+    }
+    best.into_iter()
+        .map(|(i, (_, path, line))| (i, (path, line)))
+        .collect()
+}
+
+/// For sentences by their number, how well a place has it, the document and the line.
+type Places = HashMap<usize, (f64, String, usize)>;
+
+/// The best place for each open sentence in some documents.
+fn places(
+    documents: &[(&str, &str)],
+    given: &[Unit],
+    open: &[(usize, Vec<String>)],
+    users: &HashMap<String, Vec<usize>>,
+    needs: &[wording::Needs],
+) -> Places {
+    let mut best = Places::new();
+    for (path, text) in documents {
         for block in super::prepare::blocks(text).iter().filter(|b| !b.heading) {
+            let pairs = wording::Pairs::of(block.text);
+            let may: Vec<bool> = needs.iter().map(|n| n.may_be_in(&pairs)).collect();
+            if !may.contains(&true) {
+                continue;
+            }
             let mut shared: HashMap<usize, usize> = HashMap::new();
             for term in words::wanted(block.text) {
-                for n in users.get(&term).into_iter().flatten() {
+                for n in users.get(&term).into_iter().flatten().filter(|n| may[**n]) {
                     *shared.entry(*n).or_insert(0) += 1;
                 }
             }
             if shared.values().all(|n| *n < 2) {
                 continue;
             }
-            let first = text[..block.start].matches('\n').count();
-            let units = wording::units_of_document(block.text);
+            let units = wording::units_of_block(block.text);
             let pool = Pool::of(units.iter());
+            let mut of_each = Vec::new();
             for (n, _) in shared.into_iter().filter(|(_, n)| *n >= 2) {
                 let i = open[n].0;
-                if !given[i].gaps(&pool, None, None).is_there() {
+                if !given[i].is_there(&pool) {
                     continue;
+                }
+                if of_each.is_empty() {
+                    of_each = pools(units.iter());
                 }
                 let Some((score, unit)) = units
                     .iter()
-                    .map(|u| (wording::overlap(&given[i], u), u))
+                    .zip(&of_each)
+                    .map(|(u, pool)| (wording::overlap(&given[i], u, pool), u))
                     .max_by(|a, b| a.0.total_cmp(&b.0))
                 else {
                     continue;
                 };
                 if best.get(&i).map_or(true, |b| score > b.0) {
+                    let first = text[..block.start].matches('\n').count();
                     best.insert(i, (score, path.to_string(), first + unit.line));
                 }
             }
         }
     }
-    best.into_iter()
-        .map(|(i, (_, path, line))| (i, (path, line)))
-        .collect()
+    best
 }
 
 /// How sentences compare: folded, with white space made one.
