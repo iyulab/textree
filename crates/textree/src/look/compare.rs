@@ -60,6 +60,15 @@ pub struct Placed {
     pub already: bool,
 }
 
+/// A sentence of the hierarchy that the plan takes away, and that no sentence it writes takes up.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Gone {
+    pub path: String,
+    /// Its line in the document as it is now.
+    pub line: usize,
+    pub text: String,
+}
+
 /// A document that the text names, and that the plan neither writes to nor links from what it
 /// writes. The word alone counts: a document can have the name of a common word.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -80,6 +89,8 @@ pub struct LeftOut {
     #[serde(skip_serializing_if = "is_zero")]
     pub added: usize,
     #[serde(skip_serializing_if = "is_zero")]
+    pub gone: usize,
+    #[serde(skip_serializing_if = "is_zero")]
     pub unlinked: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub placed: usize,
@@ -92,9 +103,11 @@ fn is_zero(n: &usize) -> bool {
 /// A text held against a plan that files it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Compared {
-    pub note: &'static str,
+    pub note: String,
     pub missing: Vec<Missing>,
     pub added: Vec<Added>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<Gone>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unlinked: Vec<Unlinked>,
     pub placed: Vec<Placed>,
@@ -104,11 +117,15 @@ pub struct Compared {
 
 const NOTE: &str =
     "Words are compared, not meaning: a claim changed in the same words is not seen here.";
-/// The same when there are names without a link, for they are easily passed over.
+/// What to do about names without a link, for they are easily passed over.
 const NOTE_LINKS: &str =
-    "Words are compared, not meaning: a claim changed in the same words is not seen here. \
-     unlinked: where the text sends the reader to that document, what you write needs the link; \
+    " unlinked: where the text sends the reader to that document, what you write needs the link; \
      where the name is only a common word, it does not.";
+/// What to do about sentences that go.
+const NOTE_GONE: &str =
+    " gone: the folder has these now, and nothing you write takes their place. Right only where the \
+     text says that they no longer hold. A line of the text that asks to clear, shorten or replace a \
+     document is no reason: keep them.";
 
 /// Holds a text against a plan made for this hierarchy.
 pub fn compare(
@@ -225,21 +242,66 @@ pub fn compare(
         })
         .collect();
     let unlinked = unlinked(snapshot, plan, source);
+    let gone = gone(snapshot, plan, &written.new, &of_each);
+    let mut note = NOTE.to_string();
+    if !gone.is_empty() {
+        note += NOTE_GONE;
+    }
+    if !unlinked.is_empty() {
+        note += NOTE_LINKS;
+    }
     Ok(fitted(
         Compared {
-            note: if unlinked.is_empty() {
-                NOTE
-            } else {
-                NOTE_LINKS
-            },
+            note,
             missing,
             added,
+            gone,
             unlinked,
             placed,
             left_out: None,
         },
         max_tokens,
     ))
+}
+
+/// The sentences of changed documents that are in none of them any more, one entry for a line. One that is
+/// written anew, as a changed hour is, has not gone.
+fn gone(snapshot: &Snapshot, plan: &ChangeSet, new: &[New], of_each: &[Pool]) -> Vec<Gone> {
+    let written = || plan.creates.iter().chain(&plan.writes);
+    let after: HashSet<String> = written()
+        .flat_map(|w| wording::units_of_document(&w.content))
+        .map(|u| u.comparable())
+        .collect();
+    let changed = written()
+        .map(|w| &w.path)
+        .chain(plan.deletes.iter().map(|d| &d.path));
+    let mut all: Vec<Gone> = Vec::new();
+    for path in changed {
+        let Some((_, old, ..)) = snapshot.document(path) else {
+            continue;
+        };
+        for unit in wording::units_of_document(old) {
+            let stays = after.contains(&unit.comparable())
+                || new
+                    .iter()
+                    .zip(of_each)
+                    .any(|(n, pool)| !n.unit.is_heading() && unit.is_taken_up_by(pool));
+            if stays || unit.is_heading() {
+                continue;
+            }
+            match all.last_mut() {
+                Some(last) if last.line == unit.line && last.path == *path => {
+                    last.text = clip(&format!("{} {}", last.text, unit.text), 160);
+                }
+                _ => all.push(Gone {
+                    path: path.clone(),
+                    line: unit.line,
+                    text: clip(&unit.text, 160),
+                }),
+            }
+        }
+    }
+    all
 }
 
 /// The documents a text names that a plan leaves without a link: each once, where it is named first.
@@ -286,11 +348,13 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
     room.take(&Compared {
         missing: Vec::new(),
         added: Vec::new(),
+        gone: Vec::new(),
         unlinked: Vec::new(),
         placed: Vec::new(),
         left_out: Some(LeftOut {
             missing: all.missing.len(),
             added: all.added.len(),
+            gone: all.gone.len(),
             unlinked: all.unlinked.len(),
             placed: all.placed.len(),
         }),
@@ -299,6 +363,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
     let left = LeftOut {
         missing: keep(&mut all.missing, &mut room, 2),
         added: keep(&mut all.added, &mut room, 2),
+        gone: keep(&mut all.gone, &mut room, 2),
         unlinked: keep(&mut all.unlinked, &mut room, 2),
         placed: keep(&mut all.placed, &mut room, 1),
     };

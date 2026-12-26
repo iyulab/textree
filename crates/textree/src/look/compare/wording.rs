@@ -181,6 +181,16 @@ impl Unit {
         !gaps.firm && (gaps.open == 0 || gaps.found() >= 0.75)
     }
 
+    pub fn is_heading(&self) -> bool {
+        self.heading
+    }
+
+    /// Whether another sentence is this one with something changed.
+    pub fn is_taken_up_by(&self, pool: &Pool) -> bool {
+        let gaps = self.gaps(pool, None, None);
+        gaps.counted == 0 || gaps.found() >= KEPT
+    }
+
     /// The words that are neither in the pool nor in the one beside it. A number or a name may also be
     /// in the third.
     pub fn gaps(&self, pool: &Pool, beside: Option<&Pool>, firmly: Option<&Pool>) -> Gaps {

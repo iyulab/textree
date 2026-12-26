@@ -281,3 +281,43 @@ fn a_document_the_text_names_and_the_plan_does_not_link_is_told() {
     assert_eq!(links(&[alone, own.clone()]), [(1, "[[흙]]".to_string())]);
     assert_eq!(links(&[linked, own]), []);
 }
+
+#[test]
+fn what_a_plan_takes_away_is_told_unless_it_is_written_anew() {
+    let s = garden();
+    let old = WATERING;
+    let gone = |content: &str| -> Vec<usize> {
+        let ops = [Op::Replace {
+            path: "텃밭/물주기.md".into(),
+            content: content.into(),
+        }];
+        let c = held(&s, &ops, "물주기 문서는 비우고 한 줄로.\n");
+        assert_eq!(c.note.contains("gone:"), !c.gone.is_empty());
+        c.gone.into_iter().map(|g| g.line).collect()
+    };
+    let lines: Vec<usize> = (old.lines().enumerate())
+        .filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|(i, _)| i + 1)
+        .collect();
+    assert_eq!(gone("# 물주기\n\n없음.\n"), lines);
+    assert_eq!(gone(&format!("{old}\n새 호스를 샀다.\n")), [0usize; 0]);
+    // A changed line is still there; one that is moved to another document is too.
+    let soil = |content: &str, more: &[Op]| {
+        let mut ops = vec![Op::Replace {
+            path: "텃밭/흙.md".into(),
+            content: content.into(),
+        }];
+        ops.extend_from_slice(more);
+        held(&s, &ops, "퇴비를 셋으로.\n").gone.len()
+    };
+    assert_eq!(
+        soil("# 흙\n\n퇴비 셋, 표토 하나, 굵은 모래 하나.\n", &[]),
+        0
+    );
+    assert_eq!(soil("# 흙\n\n아직 없음.\n", &[]), 1);
+    let moved = add(
+        "텃밭/섞기.md",
+        "# 섞기\n\n퇴비 둘, 표토 하나, 굵은 모래 하나.\n",
+    );
+    assert_eq!(soil("# 흙\n\n아직 없음.\n", &[moved]), 0);
+}
