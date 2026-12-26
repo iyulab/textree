@@ -26,6 +26,13 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   rewritten when what they name is moved, renamed, split or merged, escaped as the string they are in asks for. `related: [[basil]]` without quotes is a
   list in YAML and is not a link. A folder that has such links may show broken ones that went unseen before.
 
+- `plan_changes`, `add_document`, `replace_document` and `edit_section` take the text that is filed as `source`. The plan then has
+  `compared`: the sentences of the text that are missing from what is written (`missing`), the written ones that the text does not have
+  (`added`), and the document and line each sentence goes to (`placed`), with the SHA-256 of the text. `apply_plan` with the `plan_id`
+  repeats `placed` and the hash. Words are compared, not meaning, and nothing is refused for it. Without `source` nothing changes. The
+  same is `look::compare`, `compare` in the C interface, `DocumentTree.Compare` and `textree compare`.
+- The skill has notes, chats and minutes written anew in the folder's words, and says what may not change on the way.
+
 ### Changed
 
 - **Breaking (Rust):** `RawLink` has a field `quoting`, and `LinkKind` a variant `FrontMatter`.

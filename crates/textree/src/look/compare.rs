@@ -1,0 +1,420 @@
+//! What became of a text in a plan: which of its sentences are not in what the plan writes, and
+//! which sentences the plan writes that the text does not have.
+//!
+//! Words are compared, not meaning. A sentence counts as kept when most of its words, in some
+//! form, and all of its numbers, dates and names are there. The same words can say something
+//! else, and that is not seen here; the answer says so.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Serialize;
+
+use super::sections;
+use super::size::Room;
+use super::{check_room, words, LookError};
+use crate::path::{fold, nfc};
+use crate::{ChangeSet, Snapshot};
+
+mod wording;
+
+use wording::{Pool, Unit};
+
+/// A sentence of the text that was not found in what is planned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Missing {
+    /// Its line in the text.
+    pub line: usize,
+    pub text: String,
+    /// Its words that were not found.
+    pub only: Vec<String>,
+}
+
+/// A sentence the plan writes that was not found in the text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Added {
+    pub path: String,
+    /// Its line in the document once the plan is applied.
+    pub line: usize,
+    pub text: String,
+    /// Its words that the text does not have.
+    pub only: Vec<String>,
+}
+
+/// Where a sentence of the text went.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Placed {
+    /// Its line in the text.
+    pub line: usize,
+    /// How it starts.
+    pub text: String,
+    /// The document it is in; `None` when it was not found.
+    pub path: Option<String>,
+    /// The line there, once the plan is applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
+    /// It was there before.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub already: bool,
+}
+
+/// How many entries of each list are missing for lack of room.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct LeftOut {
+    #[serde(skip_serializing_if = "is_zero")]
+    pub missing: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub added: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub placed: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// A text held against a plan that files it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Compared {
+    pub note: &'static str,
+    pub missing: Vec<Missing>,
+    pub added: Vec<Added>,
+    pub placed: Vec<Placed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<LeftOut>,
+}
+
+const NOTE: &str =
+    "Words are compared, not meaning: a claim changed in the same words is not seen here.";
+
+/// Holds a text against a plan made for this hierarchy.
+pub fn compare(
+    snapshot: &Snapshot,
+    plan: &ChangeSet,
+    source: &str,
+    max_tokens: usize,
+) -> Result<Compared, LookError> {
+    check_room(max_tokens)?;
+    let given = wording::units_of_text(source);
+    let written = Written::of(snapshot, plan);
+    let from_source = Pool::of(given.iter());
+    let new = Pool::of(written.new.iter().map(|n| &n.unit));
+
+    let mut placed: Vec<Option<(String, usize, bool)>> = Vec::with_capacity(given.len());
+    let mut missing: Vec<(usize, Vec<String>)> = Vec::new();
+    for (i, unit) in given.iter().enumerate() {
+        let best = written
+            .new
+            .iter()
+            .map(|n| (wording::overlap(unit, &n.unit), n))
+            .filter(|(score, _)| *score > 0.0)
+            .fold(None, |best: Option<(f64, &New)>, x| match best {
+                Some(b) if b.0 >= x.0 => Some(b),
+                _ => Some(x),
+            });
+        let near = best.and_then(|(_, n)| written.near.get(&(n.path.clone(), n.section)));
+        let gaps = unit.gaps(&new, Some(&written.above), near);
+        if !gaps.is_lost() {
+            placed.push(best.map(|(_, n)| (n.path.clone(), n.line, false)));
+            continue;
+        }
+        placed.push(None);
+        missing.push((i, gaps.words));
+    }
+    // What the plan does not write may have been there before.
+    let there = already_there(snapshot, &given, &missing);
+    for (i, (path, line)) in &there {
+        let line = written.line_after(path, *line);
+        placed[*i] = Some((path.clone(), line, true));
+    }
+    missing.retain(|(i, _)| !there.contains_key(i));
+
+    let mut added = Vec::new();
+    for n in &written.new {
+        let gaps = n
+            .unit
+            .gaps(&from_source, written.before_of.get(&n.path), None);
+        if gaps.is_new() && !written.was_there(&n.unit) {
+            added.push(Added {
+                path: n.path.clone(),
+                line: n.line,
+                text: clip(&n.unit.text, 160),
+                only: gaps.words,
+            });
+        }
+    }
+    let missing = missing
+        .into_iter()
+        .map(|(i, only)| Missing {
+            line: given[i].line,
+            text: clip(&given[i].text, 160),
+            only,
+        })
+        .collect();
+    let placed = given
+        .iter()
+        .zip(placed)
+        .map(|(unit, at)| Placed {
+            line: unit.line,
+            text: clip(&unit.text, 24),
+            at: at.as_ref().map(|a| a.1),
+            already: at.as_ref().is_some_and(|a| a.2),
+            path: at.map(|a| a.0),
+        })
+        .collect();
+    Ok(fitted(
+        Compared {
+            note: NOTE,
+            missing,
+            added,
+            placed,
+            left_out: None,
+        },
+        max_tokens,
+    ))
+}
+
+/// Takes out what does not fit: of the places first, since the other two are what to look at.
+fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
+    let mut room = Room::new(max_tokens);
+    room.take(&Compared {
+        missing: Vec::new(),
+        added: Vec::new(),
+        placed: Vec::new(),
+        left_out: Some(LeftOut {
+            missing: all.missing.len(),
+            added: all.added.len(),
+            placed: all.placed.len(),
+        }),
+        ..all.clone()
+    });
+    let left = LeftOut {
+        missing: keep(&mut all.missing, &mut room, 2),
+        added: keep(&mut all.added, &mut room, 2),
+        placed: keep(&mut all.placed, &mut room, 1),
+    };
+    all.left_out = (left != LeftOut::default()).then_some(left);
+    all
+}
+
+/// Keeps the first entries that fit in a part of the room; returns how many it took out.
+fn keep<T: Serialize>(list: &mut Vec<T>, room: &mut Room, part: usize) -> usize {
+    let mut share = room.share(part);
+    let n = list.iter().take_while(|x| share.take(x)).count();
+    for x in &list[..n] {
+        room.take(x);
+    }
+    let left = list.len() - n;
+    list.truncate(n);
+    left
+}
+
+fn clip(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_string(),
+    }
+}
+
+/// A sentence the plan writes that was in none of the documents it changes.
+struct New {
+    path: String,
+    line: usize,
+    section: usize,
+    unit: Unit,
+}
+
+/// What a plan writes.
+struct Written {
+    new: Vec<New>,
+    /// The headings and the names of the documents that new sentences stand under.
+    above: Pool,
+    /// What was there before in each section of a changed document.
+    near: HashMap<(String, usize), Pool>,
+    /// What each changed document said before, with its name.
+    before_of: HashMap<String, Pool>,
+    /// The sentences of the changed documents as they were.
+    before: HashSet<String>,
+    /// For each changed document, the line each of its old lines has now.
+    lines: HashMap<String, Vec<usize>>,
+}
+
+impl Written {
+    fn of(snapshot: &Snapshot, plan: &ChangeSet) -> Written {
+        let mut out = Written {
+            new: Vec::new(),
+            above: Pool::of(std::iter::empty()),
+            near: HashMap::new(),
+            before_of: HashMap::new(),
+            before: HashSet::new(),
+            lines: HashMap::new(),
+        };
+        let texts: Vec<(&str, &str, &str)> = plan
+            .creates
+            .iter()
+            .chain(&plan.writes)
+            .map(|w| {
+                let old = snapshot.document(&w.path).map_or("", |(_, text, ..)| text);
+                let new = w.content.trim_start_matches('\u{feff}');
+                (w.path.as_str(), old, new)
+            })
+            .collect();
+        for (_, old, _) in &texts {
+            let units = wording::units_of_document(old);
+            out.before.extend(units.iter().map(|u| u.comparable()));
+        }
+        // What a plan deletes or splits may be written again elsewhere.
+        for gone in &plan.deletes {
+            if let Some((_, text, ..)) = snapshot.document(&gone.path) {
+                let units = wording::units_of_document(text);
+                out.before.extend(units.iter().map(|u| u.comparable()));
+            }
+        }
+        let mut above: Vec<Unit> = Vec::new();
+        for (path, old, new) in texts {
+            let (kept, moved) = same_lines(old, new);
+            out.lines.insert(path.to_string(), moved);
+            let reading = crate::read_document(new, 0);
+            let sections = sections::all(new, 0, &reading.headings);
+            let lines: Vec<&str> = new.lines().collect();
+            let mut said = wording::units_of_document(old);
+            said.push(wording::name_of(path));
+            let mut near: HashMap<usize, Vec<Unit>> = HashMap::new();
+            for unit in wording::units_of_document(new) {
+                let section = sections
+                    .iter()
+                    .rposition(|s| s.line <= unit.line)
+                    .unwrap_or(0);
+                if kept.contains(&unit.line) || out.before.contains(&unit.comparable()) {
+                    near.entry(section).or_default().push(unit);
+                    continue;
+                }
+                above.push(wording::name_of(path));
+                let trail = sections.get(section).map_or(&[][..], |s| &s.trail);
+                above.extend(trail.iter().map(|h| wording::name_of(h)));
+                // Or the item it goes on from.
+                let own = indent(lines[unit.line - 1]);
+                let over = lines[..unit.line - 1]
+                    .iter()
+                    .rev()
+                    .take_while(|l| !l.trim().is_empty())
+                    .find(|l| indent(l) < own);
+                above.extend(over.map(|l| wording::name_of(l)));
+                out.new.push(New {
+                    path: path.to_string(),
+                    line: unit.line,
+                    section,
+                    unit,
+                });
+            }
+            for (section, units) in near {
+                out.near
+                    .insert((path.to_string(), section), Pool::of(units.iter()));
+            }
+            out.before_of
+                .insert(path.to_string(), Pool::of(said.iter()));
+        }
+        out.above = Pool::of(above.iter());
+        out
+    }
+
+    fn was_there(&self, unit: &Unit) -> bool {
+        self.before.contains(&unit.comparable())
+    }
+
+    fn line_after(&self, path: &str, line: usize) -> usize {
+        self.lines
+            .get(path)
+            .and_then(|lines| lines.get(line - 1))
+            .copied()
+            .unwrap_or(line)
+    }
+}
+
+/// How far in a line starts.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// Which lines of the new text were in the old one, and where each old line is now (a line that
+/// is gone: where it would be).
+fn same_lines(old: &str, new: &str) -> (HashSet<usize>, Vec<usize>) {
+    let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let mut kept = HashSet::new();
+    let mut moved = Vec::with_capacity(a.len());
+    let mut from = 0;
+    for line in &a {
+        // Lines keep their order; one that is not found further on is taken as gone.
+        let at = b[from..].iter().position(|l| l == line).map(|i| from + i);
+        match at {
+            Some(at) if !line.trim().is_empty() => {
+                kept.insert(at + 1);
+                moved.push(at + 1);
+                from = at + 1;
+            }
+            _ => moved.push((from + 1).min(b.len().max(1))),
+        }
+    }
+    (kept, moved)
+}
+
+/// The sentences of the text that some place of the hierarchy has already, by their number.
+fn already_there(
+    snapshot: &Snapshot,
+    given: &[Unit],
+    open: &[(usize, Vec<String>)],
+) -> HashMap<usize, (String, usize)> {
+    let mut best: HashMap<usize, (f64, String, usize)> = HashMap::new();
+    if open.is_empty() {
+        return HashMap::new();
+    }
+    // Only a place that shares terms with a sentence is looked at.
+    let mut users: HashMap<String, Vec<usize>> = HashMap::new();
+    for (n, (i, _)) in open.iter().enumerate() {
+        for term in words::wanted(&given[*i].text) {
+            users.entry(term).or_default().push(n);
+        }
+    }
+    for (path, text, _, _) in snapshot.documents() {
+        for block in super::prepare::blocks(text).iter().filter(|b| !b.heading) {
+            let mut shared: HashMap<usize, usize> = HashMap::new();
+            for term in words::wanted(block.text) {
+                for n in users.get(&term).into_iter().flatten() {
+                    *shared.entry(*n).or_insert(0) += 1;
+                }
+            }
+            if shared.values().all(|n| *n < 2) {
+                continue;
+            }
+            let first = text[..block.start].matches('\n').count();
+            let units = wording::units_of_document(block.text);
+            let pool = Pool::of(units.iter());
+            for (n, _) in shared.into_iter().filter(|(_, n)| *n >= 2) {
+                let i = open[n].0;
+                if !given[i].gaps(&pool, None, None).is_there() {
+                    continue;
+                }
+                let Some((score, unit)) = units
+                    .iter()
+                    .map(|u| (wording::overlap(&given[i], u), u))
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                else {
+                    continue;
+                };
+                if best.get(&i).map_or(true, |b| score > b.0) {
+                    best.insert(i, (score, path.to_string(), first + unit.line));
+                }
+            }
+        }
+    }
+    best.into_iter()
+        .map(|(i, (_, path, line))| (i, (path, line)))
+        .collect()
+}
+
+/// How sentences compare: folded, with white space made one.
+fn same_form(text: &str) -> String {
+    fold(&nfc(text))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}

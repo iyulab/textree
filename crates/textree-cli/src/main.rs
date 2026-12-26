@@ -5,6 +5,8 @@
 //! * `textree find <folder> <words>`, `textree read <folder> <path>`, `textree related <folder>
 //!   <path>`, `textree tree <folder>` and `textree prepare <folder> <file>` — look things up, with
 //!   the answer, as one line of JSON, kept within `--max-tokens`.
+//! * `textree compare <folder> <plan> <file>` — hold a text against a saved plan that files it: which
+//!   of its sentences are not there, and which the plan adds.
 //! * `textree move <folder> <from> <to>` and `textree delete <folder> <path>` — plan a change
 //!   (and with `--apply` make it); links are rewritten so that they keep meaning what they meant.
 //! * `textree split <folder> <doc>` and `textree merge <folder> <into> <from>...` — turn one
@@ -131,6 +133,19 @@ enum Command {
         /// A file with the new text (`-` reads standard input)
         #[arg(value_name = "FILE")]
         text: String,
+        /// Estimated tokens the answer may take
+        #[arg(long, default_value_t = 4000, value_name = "N")]
+        max_tokens: usize,
+    },
+    /// Hold the text of a file against a plan saved with --plan: what is missing, what is added (JSON)
+    Compare {
+        /// The folder the plan was made for
+        folder: String,
+        /// The saved plan
+        plan: String,
+        /// A file with the text the plan files (`-` reads standard input)
+        #[arg(value_name = "FILE")]
+        source: String,
         /// Estimated tokens the answer may take
         #[arg(long, default_value_t = 4000, value_name = "N")]
         max_tokens: usize,
@@ -379,6 +394,19 @@ fn main() -> ExitCode {
                 &folder,
                 "prepare",
                 json!({"text": text, "max_tokens": max_tokens}),
+            ),
+            Err(code) => code,
+        },
+        Command::Compare {
+            folder,
+            plan,
+            source,
+            max_tokens,
+        } => match edit::saved_plan(&plan).and_then(|p| Ok((p, edit::read_text(&source)?))) {
+            Ok((plan, source)) => look_up(
+                &folder,
+                "compare",
+                json!({"plan": plan, "source": source, "max_tokens": max_tokens}),
             ),
             Err(code) => code,
         },

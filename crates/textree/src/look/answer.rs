@@ -27,8 +27,8 @@ impl From<LookError> for Failure {
 type LookUp = Box<dyn Fn(&Snapshot) -> Result<Value, Failure>>;
 
 /// The look-ups [`answer`] knows.
-pub const OPS: [&str; 7] = [
-    "find", "read", "related", "tree", "broken", "prepare", "review",
+pub const OPS: [&str; 8] = [
+    "find", "read", "related", "tree", "broken", "prepare", "compare", "review",
 ];
 
 /// Answers one look-up on the hierarchy as it is now.
@@ -86,6 +86,13 @@ pub fn answer(store: &dyn ReadPort, op: &str, args: &Value) -> Result<Value, Fai
             let text = args.required("text")?;
             let max_tokens = args.room()?;
             Box::new(move |s| json(look::prepare(s, &text, max_tokens)?))
+        }
+        "compare" => {
+            let plan = args.0.get("plan").cloned().unwrap_or(Value::Null);
+            let plan = crate::request::received_plan(&plan, "plan")?;
+            let source = args.required("source")?;
+            let max_tokens = args.room()?;
+            Box::new(move |s| json(look::compare(s, &plan, &source, max_tokens)?))
         }
         "review" => {
             let request = ReviewRequest {

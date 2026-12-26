@@ -95,10 +95,13 @@ pub fn run(folder: &str, op: Op, break_links: bool, opts: &Options) -> ExitCode 
 /// The folder and a plan saved for it.
 fn saved(folder: &str, plan_file: &str) -> Result<(FolderStore, serde_json::Value), ExitCode> {
     let store = FolderStore::open(folder).map_err(usage)?;
-    let text = fs::read_to_string(plan_file).map_err(|e| usage(format!("{plan_file}: {e}")))?;
-    let received =
-        serde_json::from_str(&text).map_err(|e| usage(format!("{plan_file}: not a plan: {e}")))?;
-    Ok((store, received))
+    Ok((store, saved_plan(plan_file)?))
+}
+
+/// A plan as it was saved.
+pub fn saved_plan(file: &str) -> Result<serde_json::Value, ExitCode> {
+    let text = fs::read_to_string(file).map_err(|e| usage(format!("{file}: {e}")))?;
+    serde_json::from_str(&text).map_err(|e| usage(format!("{file}: not a plan: {e}")))
 }
 
 pub fn follow(folder: &str, plan_file: &str, links: &[String]) -> ExitCode {

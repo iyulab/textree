@@ -23,7 +23,7 @@ internal sealed class IngestTool(Ingester ingester, Plans plans)
         var answer = JsonNode.Parse(Json.Write(result))!;
         if (result.Plan is JsonObject plan)
         {
-            answer["plan"] = await plans.Keep(plan, cancellationToken);
+            answer["plan"] = await plans.Keep(plan, null, cancellationToken);
         }
         var json = Json.Write(answer);
         return new CallToolResult

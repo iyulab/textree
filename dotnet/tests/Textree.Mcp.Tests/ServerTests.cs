@@ -171,6 +171,56 @@ public sealed class ServerTests
     }
 
     [Fact]
+    public async Task With_the_text_a_plan_says_what_became_of_it_and_applying_it_by_id_says_where()
+    {
+        const string source = "back home by 7 on Friday\nthe tent leaks, bought tape at Tolvane\n";
+        using var s = Folder();
+        await using var client = await Start(s);
+        object[] operations = [new { op = "append", path = "notes/trip.md", content = "Home on Friday by 7.\n\nSunscreen protects everybody's shoulders." }];
+        var plain = await Call(client, "plan_changes", new { operations });
+        Assert.False(plain.StructuredContent!.Value.TryGetProperty("compared", out _));
+        var plan = await Call(client, "plan_changes", new { operations, source });
+        Assert.NotEqual(PlanId(plain), PlanId(plan));
+        var shown = JsonNode.Parse(Text(plan))!.AsObject();
+        Assert.Equal(["plan_id", "compared"], shown.Select(p => p.Key).Take(2));
+        var compared = shown["compared"]!;
+        Assert.Contains("Words are compared, not meaning", compared["note"]!.GetValue<string>());
+        Assert.Equal(2, Assert.Single(compared["missing"]!.AsArray())!["line"]!.GetValue<int>());
+        var added = Assert.Single(compared["added"]!.AsArray())!;
+        Assert.Equal(("notes/trip.md", 7), (added["path"]!.GetValue<string>(), added["line"]!.GetValue<int>()));
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)));
+        Assert.Equal(hash, compared["source"]!.GetValue<string>());
+
+        var applied = JsonNode.Parse(Text(await Call(client, "apply_plan", new { plan_id = PlanId(plan) })))!;
+        Assert.Equal(hash, applied["source"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(compared["placed"], applied["placed"]));
+        var home = applied["placed"]![0]!;
+        Assert.Equal("Home on Friday by 7.", s.Read(home["path"]!.GetValue<string>()).Split('\n')[home["at"]!.GetValue<int>() - 1]);
+        Assert.Null(applied["placed"]![1]!["path"]);
+        // Nothing but the document was written.
+        Assert.Equal(3, s.State().Split('\n').Length);
+    }
+
+    [Theory]
+    [InlineData("add_document")]
+    [InlineData("replace_document")]
+    [InlineData("edit_section")]
+    public async Task Every_tool_that_writes_text_compares_it_and_the_plan_itself_still_applies(string tool)
+    {
+        using var s = Folder();
+        await using var client = await Start(s);
+        var path = tool == "add_document" ? "tent.md" : "plan.md";
+        const string content = "The [[trip]]. The tent leaks.", source = "tent leaks; call Tolvane";
+        var plan = await Call(client, tool, tool == "edit_section" ? new { path, heading = "Plan", content, source } : new { path, content, source });
+        var shown = JsonNode.Parse(Text(plan))!;
+        Assert.Contains("Tolvane", shown["compared"]!["missing"]!.ToJsonString());
+        var applied = await Call(client, "apply_plan", new { plan = shown });
+        Assert.NotEqual(true, applied.IsError);
+        Assert.Null(JsonNode.Parse(Text(applied))!["placed"]);
+        Assert.Contains("The tent leaks.", s.Read(path));
+    }
+
+    [Fact]
     public async Task Apply_plan_takes_a_plan_or_the_id_of_one_it_keeps()
     {
         using var s = Folder();

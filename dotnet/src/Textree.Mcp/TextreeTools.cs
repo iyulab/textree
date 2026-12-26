@@ -29,10 +29,10 @@ public static class TextreeTools
     {
         var open = options.Open ?? throw new ArgumentException($"{nameof(TextreeToolsOptions)}.{nameof(options.Open)} is not set: the tools have no documents to work on.");
         var (plans, ingester) = (options.Plans, options.Ingester);
-        var tools = Of<Tools>(tree => new Tools(tree, new Plans(plans, tree.Key)));
+        var tools = Of<Tools>(tree => new Tools(tree, new Plans(plans, tree)));
         if (ingester is not null)
         {
-            tools = tools.Concat(Of<IngestTool>(tree => new IngestTool(ingester(tree), new Plans(plans, tree.Key))));
+            tools = tools.Concat(Of<IngestTool>(tree => new IngestTool(ingester(tree), new Plans(plans, tree))));
         }
         return [.. tools.Select(tool =>
         {

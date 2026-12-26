@@ -239,6 +239,26 @@ fn look_ups_answer_within_their_room_and_say_what_is_wrong() {
     }
 }
 
+#[test]
+fn a_text_is_held_against_a_plan() {
+    let op = json!({"op": "append", "path": "notes/trip.md", "content": "Home by 7."});
+    let plan = given(&snapshot(), "plan", json!({"operation": op}))["result"].clone();
+    let compared = given(
+        &snapshot(),
+        "compare",
+        json!({"plan": plan, "source": "home by 7\ncall Tolvane", "max_tokens": 1000}),
+    );
+    let compared = &compared["result"];
+    assert_eq!(compared["missing"][0]["line"], 2);
+    assert_eq!(compared["placed"][0]["at"], 7);
+    let bad = given(
+        &snapshot(),
+        "compare",
+        json!({"plan": 1, "source": "x", "max_tokens": 1000}),
+    );
+    assert_eq!(bad["error"]["kind"], "usage");
+}
+
 /// A request on documents handed in rather than on a folder.
 fn given(snapshot: &Value, op: &str, args: Value) -> Value {
     let request = json!({"op": op, "snapshot": snapshot, "args": args});

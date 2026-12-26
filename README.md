@@ -24,6 +24,7 @@ cargo run --release -p textree-cli -- find path/to/notes "when to water"    # th
 cargo run --release -p textree-cli -- read path/to/notes trip.md --section "Day 1" --max-tokens 1000
 cargo run --release -p textree-cli -- related path/to/notes trip.md         # what belongs with it, and why
 cargo run --release -p textree-cli -- prepare path/to/notes new.md          # what is already there about a text
+cargo run --release -p textree-cli -- compare path/to/notes plan.json new.md  # what a saved plan leaves out of a text, and adds
 cargo run --release -p textree-cli -- review path/to/notes                  # what is wide, deep, long or said twice
 cargo run --release -p textree-cli -- move path/to/notes a.md sub/a.md     # show the plan, change nothing
 cargo run --release -p textree-cli -- move path/to/notes a.md sub/a.md --apply
@@ -61,7 +62,7 @@ As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.Server.dl
 | `find`, `read_document`, `related`, `tree`, `check` | look things up: sections by their words, a document or section a page at a time, what is related and why, the hierarchy, broken links |
 | `prepare` | what the folder already holds about a new text: what is there, what differs, where it could go, which documents it names (by path, title, file name or `aliases` in the front matter) and which tags fit |
 | `review` | where the folder may want tidying: what is wide, deep, long, or there word for word in several documents, largest first; the limits are the caller's |
-| `plan_changes` | plans several writes as one change |
+| `plan_changes` | plans several writes as one change; given the text they file (`source`), it says which of its sentences are missing, what was added and where each went |
 | `move`, `delete`, `split`, `merge`, `add_document`, `replace_document`, `edit_section` | plan one change |
 | `apply_plan` | the only tool that writes: it takes a plan by its `plan_id` (or the plan unchanged), and refuses it if it was edited or the folder changed since |
 | `ingest` | listed only when a language model is given at start: that model finds where new text belongs, and the tool returns a plan (`{outcome, placement, plan}`) — the one tool that calls out |
@@ -76,6 +77,11 @@ estimate that mostly comes out high; text dense with HTML can take a few percent
 Finding goes by words, not by meaning, and keeps no index.
 A plan is shown the same way: a large one comes without its texts, says what was left out, and is applied whole by its
 `plan_id`.
+
+**What was reworded can be checked.** Filing a note mostly means writing it anew. A planning tool that is given the note says beside
+the plan which of its sentences have words, numbers, dates or names that are nowhere in what is written, and which written sentences
+have words the note does not. `apply_plan` then repeats where each sentence went. It refuses nothing, and words are all it compares: a
+"not" that was lost or a guess that became a fact is not seen. The note is not kept.
 
 **What is settled stays.** A caller can name documents and folders to leave as they are (`--keep`, `DocumentTree.Keep`). A
 change to one is refused when it is planned and again when it is applied; links in them still follow what moves elsewhere.

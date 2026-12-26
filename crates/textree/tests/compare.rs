@@ -1,0 +1,212 @@
+//! A text held against a plan that files it.
+
+use textree::look::{compare, size, Compared, MIN_TOKENS};
+use textree::{plan_many, ChangeSet, MemoryStore, Op, Policy, Snapshot};
+
+const NOTE: &str = "아 오늘 물주기 얘기 좀. 지난주부터 잎이 좀 처지는 것 같아서 봤는데 흙이 겉만 젖고 속은 말라 있더라
+그래서 6월엔 이틀에 한번 20분으로 늘리기로 했어 (5월은 그대로)
+아 그리고 흙 문제일수도 있는데 이건 아직 모르겠음 모래가 너무 많은건지
+호스는 민수씨한테 빌린거 12일까지 돌려줘야됨!!
+";
+const WATERING: &str = "# 물주기\n\n아침에 물을 준다. 잎이 저녁 전에 마르도록.\n\n## 일정\n\n- 5월: 이틀에 한 번 10분.\n";
+
+fn garden() -> Snapshot {
+    Snapshot::read(
+        &MemoryStore::new()
+            .with_file(
+                "텃밭/텃밭.md",
+                "# 텃밭\n\n남쪽 마당의 이랑 넷. #텃밭\n\n- [[물주기]]\n- [[흙]]\n",
+            )
+            .with_file(
+                "텃밭/흙.md",
+                "# 흙\n\n퇴비 둘, 표토 하나, 굵은 모래 하나.\n",
+            )
+            .with_file("텃밭/물주기.md", WATERING),
+    )
+}
+
+fn append(path: &str, content: &str) -> Op {
+    Op::Append {
+        path: path.into(),
+        content: content.into(),
+    }
+}
+
+fn add(path: &str, content: &str) -> Op {
+    Op::Add {
+        path: path.into(),
+        content: content.into(),
+    }
+}
+
+fn planned(s: &Snapshot, ops: &[Op]) -> ChangeSet {
+    plan_many(s, ops, &Policy::default())
+        .expect("a plan")
+        .changes
+}
+
+fn held(s: &Snapshot, ops: &[Op], source: &str) -> Compared {
+    compare(s, &planned(s, ops), source, 4000).unwrap()
+}
+
+/// The words not found, of all sentences.
+fn only(c: &Compared) -> Vec<&str> {
+    c.missing
+        .iter()
+        .flat_map(|m| m.only.iter().map(String::as_str))
+        .collect()
+}
+
+#[test]
+fn a_smooth_retelling_shows_what_it_left_out_and_what_it_made_up() {
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "## 6월 관수 조정\n\n기온이 오르면서 잎이 처지는 증상이 나타났다. 확인해 보니 겉흙만 젖고 속흙은 말라 있었다.\n모래 비율이 높아 물이 빨리 빠지는 것이 원인이다. 이에 따라 6월에는 이틀에 한 번 20분으로 늘린다.\n한 주 뒤 흙 속을 다시 확인한다.\n",
+        )],
+        NOTE,
+    );
+    let hose = c.missing.iter().find(|m| m.line == 4).expect("the hose");
+    assert!(hose.text.starts_with("호스는 민수씨한테"));
+    assert!(hose.only.iter().any(|w| w == "12"), "{hose:?}");
+    let added: Vec<(&str, usize, &str)> = c
+        .added
+        .iter()
+        .map(|a| (a.path.as_str(), a.line, a.text.as_str()))
+        .collect();
+    for (line, text) in [(11, "기온이 오르면서"), (13, "한 주 뒤 흙 속을")] {
+        assert!(
+            added
+                .iter()
+                .any(|a| a.0 == "텃밭/물주기.md" && a.1 == line && a.2.starts_with(text)),
+            "{text}: {added:?}"
+        );
+    }
+    assert!(c.note.contains("Words are compared, not meaning"));
+    let lost = c.placed.iter().find(|p| p.line == 4).unwrap();
+    assert_eq!((lost.path.as_ref(), lost.at), (None, None));
+}
+
+#[test]
+fn a_faithful_rewording_keeps_its_numbers_dates_and_names() {
+    let s = garden();
+    let ops = [
+        Op::EditSection {
+            path: "텃밭/물주기.md".into(),
+            heading: "일정".into(),
+            content: "- 5월: 이틀에 한 번 10분.\n- 6월: 이틀에 한 번 20분. 잎이 처지고 [[흙]] 속이 말라 있어 늘렸다.\n".into(),
+        },
+        append(
+            "텃밭/흙.md",
+            "겉만 젖고 속은 마른다. 모래가 너무 많은 탓일 수도 있으나 아직 모른다.\n",
+        ),
+        append(
+            "텃밭/텃밭.md",
+            "- 빌린 호스: 민수 씨에게 12일까지 돌려준다.\n",
+        ),
+    ];
+    let c = held(&s, &ops, NOTE);
+    for word in ["20", "6", "12", "민수씨한테", "5"] {
+        assert!(!only(&c).contains(&word), "{word}: {:?}", c.missing);
+    }
+    assert!(c.added.is_empty(), "{:?}", c.added);
+    // Each place is where the sentence is once the plan is applied.
+    let changes = planned(&s, &ops);
+    let hose = c.placed.iter().find(|p| p.line == 4).unwrap();
+    let path = hose.path.as_deref().unwrap();
+    let text = &changes
+        .writes
+        .iter()
+        .find(|w| w.path == path)
+        .unwrap()
+        .content;
+    assert!(text
+        .lines()
+        .nth(hose.at.unwrap() - 1)
+        .unwrap()
+        .contains("호스"));
+}
+
+#[test]
+fn a_changed_number_date_or_name_shows_on_both_sides() {
+    let s = Snapshot::read(&MemoryStore::new().with_file("log.md", "# Log\n"));
+    let source = "met Tolvane on Thursday, order 25 pots before May 3";
+    let good = "Order 25 pots before 3 May, as Tolvane and we said when we met on Thursday.\n";
+    let c = held(&s, &[append("log.md", good)], source);
+    assert!(c.missing.is_empty() && c.added.is_empty(), "{c:?}");
+    for (from, to) in [("25", "35"), ("Thursday", "Tuesday"), ("Tolvane", "Quenby")] {
+        let c = held(&s, &[append("log.md", &good.replace(from, to))], source);
+        assert_eq!(only(&c), [from]);
+        assert_eq!(c.added[0].only, [to]);
+    }
+}
+
+#[test]
+fn what_is_there_already_is_not_missing_and_says_where() {
+    let c = held(
+        &garden(),
+        &[add("일지.md", "# 일지\n\n지붕을 고쳤다.\n")],
+        "지붕을 고쳤다.\n굵은 모래 하나, 퇴비 둘.\n",
+    );
+    assert!(c.missing.is_empty(), "{:?}", c.missing);
+    let sand = &c.placed[1];
+    assert_eq!(sand.path.as_deref(), Some("텃밭/흙.md"));
+    assert_eq!((sand.at, sand.already), (Some(3), true));
+}
+
+#[test]
+fn old_text_and_link_lists_are_not_added_text() {
+    let s = garden();
+    let text = format!(
+        "# 물주기\n\n겨울에는 쉰다.\n\n- [[흙]] · [[텃밭]]\n\n{}",
+        &WATERING[13..]
+    );
+    let c = held(
+        &s,
+        &[Op::Replace {
+            path: "텃밭/물주기.md".into(),
+            content: text,
+        }],
+        "겨울에는 쉰다.",
+    );
+    assert!(c.added.is_empty(), "{:?}", c.added);
+    assert_eq!(c.placed[0].at, Some(3));
+}
+
+#[test]
+fn an_answer_stays_in_its_room_and_says_what_it_left_out() {
+    let s = Snapshot::read(&MemoryStore::new().with_file("log.md", "# Log\n"));
+    let source: String = (0..200)
+        .map(|i| format!("Order {} pots from Tolvane.\n", 1000 + i))
+        .collect();
+    let written: String = (0..200)
+        .map(|i| format!("Paint {} fences for Quenby.\n", 5000 + i))
+        .collect();
+    let changes = planned(&s, &[append("log.md", &written)]);
+    for room in [MIN_TOKENS, 1000, 3000] {
+        let c = compare(&s, &changes, &source, room).unwrap();
+        assert!(size::tokens(&serde_json::to_string(&c).unwrap()) <= room);
+        let left = c.left_out.expect("something is left out");
+        assert_eq!(left.missing + c.missing.len(), 200);
+        assert_eq!(left.added + c.added.len(), 200);
+        assert_eq!(left.placed + c.placed.len(), 200);
+    }
+    assert!(compare(&s, &changes, &source, MIN_TOKENS - 1).is_err());
+    assert!(compare(&s, &changes, " \n", 500)
+        .unwrap()
+        .missing
+        .is_empty());
+}
+
+#[test]
+fn any_character_can_stand_in_a_text() {
+    let s = garden();
+    let odd = "½ cup, m² ① ٣ Ⅳ é ’ ' \" 「 🌱 ㅋ 々 ー\u{301}\u{0} [[ ]] 1. 2,000,000.5 3月4日";
+    let c = held(&s, &[add("odd.md", odd)], odd);
+    assert!(c.missing.is_empty() && c.added.is_empty(), "{c:?}");
+    // One line for each 512 characters there are.
+    let all: Vec<char> = (0..0x11_0000).filter_map(char::from_u32).collect();
+    let text: Vec<String> = all.chunks(512).map(|c| c.iter().collect()).collect();
+    let _ = held(&s, &[add("odd.md", "x\n")], &text.join("\n"));
+}

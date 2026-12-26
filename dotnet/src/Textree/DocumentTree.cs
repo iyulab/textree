@@ -67,6 +67,14 @@ public abstract class DocumentTree
         Call("prepare", new JsonObject { ["text"] = text, ["max_tokens"] = maxTokens });
 
     /// <summary>
+    /// Holds a text against a plan that files it: <c>missing</c>, its sentences that the plan does not write and no document
+    /// has; <c>added</c>, the sentences the plan writes that the text does not have; <c>placed</c>, where each sentence went, with
+    /// its line once the plan is applied. Words are compared, not meaning.
+    /// </summary>
+    public EngineResult Compare(JsonNode plan, string source, long maxTokens) =>
+        Call("compare", new JsonObject { ["plan"] = plan.DeepClone(), ["source"] = source, ["max_tokens"] = maxTokens });
+
+    /// <summary>
     /// What is wide, deep, long or said more than once, largest first, as many as fit. The limits are yours: each leaves
     /// out what is not above it, and without one everything is listed.
     /// </summary>
