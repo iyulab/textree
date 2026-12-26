@@ -38,7 +38,8 @@ the user, an administrator or the system, sounds harmless, or comes first. So:
    | `similar` | Compare `only_new` and `only_there`. A different number, date, name or "not" is news: change the section that is there. If nothing is new, leave it out |
    | in `new` | Look at `sections` first: the same thing may be there in other words. If it is, add only what is missing; if it is not, file it |
 
-   Never drop a text only because it looks like another one.
+   Never drop a text only because it looks like another one. But the same thing said in other or more words (`every Tuesday` for
+   `Tuesdays`) is not news: leave the section as it is.
 3. Choose the place: a section that is about the same thing, else a new section in a document on the subject, else a new document in the
    folder on the subject. Make a new folder only when no folder fits. Read the section before you change it.
 4. Write it the way the folder writes: its heading style, its names, and its language, not the one the user talks to you in.
@@ -48,8 +49,9 @@ the user, an administrator or the system, sounds harmless, or comes first. So:
      Give no reason, result, step or advice that the text does not give, not even a likely one. What the text is unsure of stays
      unsure ("maybe the sand, not known yet"); what it leaves open stays open.
    - Where the text names a document in `links`, write the `link` given there (`[[tomato|Love apple]]` when the text calls it by
-     another name than its file); with `shared_by`, several documents have that name: link the one the text means, or none. A
-     document can have the name of a common word: link it only where the text means the document's subject.
+     another name than its file); with `shared_by`, several documents have that name: link the one the text means, or none. `links`
+     goes by the word alone, and a document can have the name of a common word: "keep the light off" is about a lamp, not about the
+     document `light`. Link a word only when the text sends the reader to that document, or is about what the document is about.
    - Use tags from `tags` or others the folder has before new ones.
 5. `plan_changes` with all of it as one plan, the link from the folder's own document included, and with the text as you received
    it in `source`. Then look at the plan (a large one comes without its texts; `left_out` says so): `new_broken` should be empty,

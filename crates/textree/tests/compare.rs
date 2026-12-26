@@ -244,3 +244,16 @@ fn what_is_not_found_of_one_line_is_one_entry() {
         "Donkeys trampled everything. Insurance refused compensation."
     );
 }
+
+#[test]
+fn a_sum_and_a_month_are_the_same_however_they_are_written() {
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "\n호스 값은 45,000원이다. 수도꼭지는 2천 원.\n\nThe tap was repaired on March 4.\n",
+        )],
+        "호스 4만5천원, 수도꼭지 2000원\ntap repaired 4 march\n",
+    );
+    assert_eq!((c.missing, c.added), (vec![], vec![]));
+}

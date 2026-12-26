@@ -654,6 +654,32 @@ fn is_title(chars: &[char]) -> bool {
         && (is_paired(first) || first.is_uppercase() || first.is_ascii_digit())
 }
 
+/// The number that starts here in tens of thousands, thousands and hundreds (4만 5천 is 45,000), and where it ends.
+fn in_myriads(chars: &[char], start: usize) -> Option<(u64, usize)> {
+    let (mut sum, mut end, mut i, mut below) = (0, None, start, u64::MAX);
+    loop {
+        let digits = chars[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let unit = match chars.get(i + digits) {
+            Some('만') => 10_000,
+            Some('천') => 1_000,
+            Some('백') => 100,
+            _ => break,
+        };
+        let number: String = chars[i..i + digits].iter().collect();
+        let Some(n) = number
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n < 10_000 && unit < below)
+        else {
+            break;
+        };
+        (sum, below, i) = (sum + n * unit, unit, i + digits + 1);
+        end = Some((sum, i));
+        i += usize::from(chars.get(i) == Some(&' '));
+    }
+    end
+}
+
 /// What a part of a Korean sentence ends with.
 const ENDS: [&str; 5] = ["고", "지만", "는데", "은데", "니까"];
 
@@ -746,6 +772,17 @@ fn words_of(sentence: &str) -> Words {
             i += 1;
         }
         let raw: String = chars[start..i].iter().collect();
+        if let Some((sum, end)) = (kind == Kind::Number)
+            .then(|| in_myriads(&chars, start))
+            .flatten()
+        {
+            i = end;
+            let mut w = word(kind, sum.to_string(), false);
+            w.raw = chars[start..i].iter().collect();
+            w.part = part;
+            out.push(w);
+            continue;
+        }
         let ends = kind == Kind::Paired
             && raw.chars().count() > 1
             && ENDS.iter().any(|e| raw.ends_with(e));
@@ -762,6 +799,29 @@ fn words_of(sentence: &str) -> Words {
         out.push(w);
         part += usize::from(ends);
         opening = false;
+    }
+    // `4 march`: beside a day, it is the month however it is written.
+    for i in 0..out.len() {
+        let day = |j: usize| {
+            out.get(j).is_some_and(|w: &Word| {
+                w.kind == Kind::Number
+                    && w.raw.len() <= 2
+                    && w.raw.parse().is_ok_and(|n: u32| (1..=31).contains(&n))
+            })
+        };
+        if out[i].kind != Kind::Letters || !(day(i + 1) || i > 0 && day(i - 1)) {
+            continue;
+        }
+        let month = ["march", "mar", "may", "dec"].contains(&out[i].form.as_str());
+        if let (true, Some(month)) = (month, calendar(&out[i].form, "M")) {
+            out[i] = Word {
+                kind: Kind::Number,
+                form: month,
+                light: false,
+                name: false,
+                ..out[i].clone()
+            };
+        }
     }
     titles.retain(|(_, at)| *at < out.len());
     Words { words: out, titles }
