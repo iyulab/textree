@@ -21,8 +21,14 @@ Entries describe changes in Textree's own terms — never in terms of a particul
 
 - `look::shown`, `show_plan` in the C interface and `DocumentTree.ShowPlan` give a plan for a reader with little room.
 
+- Wiki links in the strings of the front matter (`related: "[[basil]]"`, single quotes, lists, plain text and text blocks too)
+  are links: they are in the graph with the kind `front-matter`, count as links to a document and as broken ones, and are
+  rewritten when what they name is moved, renamed, split or merged, escaped as the string they are in asks for. `related: [[basil]]` without quotes is a
+  list in YAML and is not a link. A folder that has such links may show broken ones that went unseen before.
+
 ### Changed
 
+- **Breaking (Rust):** `RawLink` has a field `quoting`, and `LinkKind` a variant `FrontMatter`.
 - **Breaking:** a planning tool and `ingest` show a plan of more than about 3,000 estimated tokens shortened: what it does to
   which document, without the texts, the operations and the documents it read, and `left_out` says what is missing. A plan names every
   document it read, so in a folder of several hundred documents a one-line change was more than clients show a model.

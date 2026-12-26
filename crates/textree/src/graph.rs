@@ -24,6 +24,8 @@ pub enum LinkKind {
     Path,
     /// A path link whose target is an asset (an image, an attachment).
     PathAsset,
+    /// `"[[name]]"` in the front matter.
+    FrontMatter,
 }
 
 /// A reference definition (`[label]: destination`) of a document.
@@ -237,6 +239,9 @@ pub fn build_graph(port: &dyn ReadPort) -> Graph {
 }
 
 fn syntax_kind(raw: &RawLink, target_is_asset: bool) -> LinkKind {
+    if raw.quoting.is_some() {
+        return LinkKind::FrontMatter;
+    }
     match raw.syntax {
         Syntax::Wiki => LinkKind::Wiki,
         Syntax::Embed => LinkKind::Embed,

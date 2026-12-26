@@ -9,6 +9,10 @@ use std::ops::Range as StdRange;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 
+mod front_matter;
+
+pub use front_matter::Quoting;
+
 /// A byte range in the source of a document: `start..end`, half open, UTF-8 bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Range {
@@ -86,6 +90,16 @@ pub struct RawLink {
     pub angle: bool,
     /// For reference links (`[text][label]`, `[label][]`, `[label]`): the normalized label.
     pub label: Option<String>,
+    /// For a link in the front matter: how the string it is written in is quoted.
+    pub quoting: Option<Quoting>,
+}
+
+impl RawLink {
+    /// A name as it is written in this link's place.
+    pub(crate) fn written(&self, name: &str) -> String {
+        self.quoting
+            .map_or_else(|| name.to_string(), |q| q.write(name))
+    }
 }
 
 /// A reference definition: `[label]: destination "title"`.
@@ -273,6 +287,7 @@ pub fn read_document(text: &str, offset: usize) -> Reading {
                             target_span,
                             angle,
                             label,
+                            quoting: None,
                         };
                         if same_document {
                             anchors.push(link);
@@ -415,6 +430,31 @@ pub fn read_document(text: &str, offset: usize) -> Reading {
     defs.sort_by_key(|d| d.range.start);
 
     let excluded = merge(excluded);
+
+    if let Some(block) = &front_matter {
+        // Only the block a document starts with is its front matter.
+        if block.start == offset {
+            let block = block.start - offset..block.end - offset;
+            for (span, quoting) in front_matter::strings(text, block) {
+                let (from, from_anchor) = (links.len(), anchors.len());
+                scan_wiki(
+                    text,
+                    span,
+                    &lines,
+                    offset,
+                    &mut links,
+                    &mut anchors,
+                    &mut Vec::new(),
+                );
+                for link in links[from..].iter_mut().chain(&mut anchors[from_anchor..]) {
+                    link.target = quoting.read(&link.target);
+                    link.heading = link.heading.take().map(|h| quoting.read(&h));
+                    link.alias = link.alias.take().map(|a| quoting.read(&a));
+                    link.quoting = Some(quoting);
+                }
+            }
+        }
+    }
 
     // Wiki links, then tags outside code, wiki links and link destinations.
     let mut consumed = excluded.clone();
@@ -649,6 +689,7 @@ fn scan_wiki(
                         }),
                         angle: false,
                         label: None,
+                        quoting: None,
                     };
                     // `[[#heading]]` points at a heading of its own document.
                     if w.name.is_empty() {

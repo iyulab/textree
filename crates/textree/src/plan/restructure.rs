@@ -128,6 +128,7 @@ fn def_link(d: &RefDef) -> RawLink {
         target_span: d.target_span,
         angle: d.angle,
         label: None,
+        quoting: None,
     }
 }
 
@@ -255,15 +256,20 @@ fn link_edits(ctx: &Ctx<'_>, old_from: &str, new_from: &str, link: &RawLink, out
                                     (_, false) => "the name would no longer resolve".to_string(),
                                     (_, true) => "the path no longer exists".to_string(),
                                 });
-                        let mut e = replace(span_of(ts), name, unit.clone(), link.line);
+                        let mut e =
+                            replace(span_of(ts), link.written(&name), unit.clone(), link.line);
                         e.reason = Some(reason);
                         out.push(e);
                     }
                     match &exp.frag {
-                        Frag::Add(_, heading) if link.heading_span.is_none() => {
+                        Frag::Add(anchor, heading) if link.heading_span.is_none() => {
+                            // Without quotes some headings would end the value they are in.
+                            let bare = link.quoting == Some(crate::read::Quoting::Plain)
+                                && [": ", " #"].iter().any(|stop| heading.contains(stop));
+                            let heading = if bare { anchor } else { heading };
                             out.push(replace(
                                 ts.end..ts.end,
-                                format!("#{heading}"),
+                                link.written(&format!("#{heading}")),
                                 unit,
                                 link.line,
                             ));
@@ -272,7 +278,12 @@ fn link_edits(ctx: &Ctx<'_>, old_from: &str, new_from: &str, link: &RawLink, out
                         // that read the same.
                         Frag::Set(anchor) => {
                             if let Some(hs) = &link.heading_span {
-                                out.push(replace(span_of(hs), anchor.clone(), unit, link.line));
+                                out.push(replace(
+                                    span_of(hs),
+                                    link.written(anchor),
+                                    unit,
+                                    link.line,
+                                ));
                             }
                         }
                         _ => {}
@@ -789,7 +800,7 @@ fn split(snap: &Snapshot, path: &str, level: u8, policy: &Policy) -> Result<Plan
                     false,
                     &new_index,
                 );
-                let mut e = replace(span_of(ts), name, unit.clone(), a.line);
+                let mut e = replace(span_of(ts), a.written(&name), unit.clone(), a.line);
                 e.reason = Some(format!("the section moved to {}", part_path[q]));
                 edits.push(e);
                 if anchor_changed {

@@ -130,7 +130,7 @@ in a container), then `dotnet publish dotnet/src/Textree.Mcp.Server -p:TextreeNa
 | Part | What it does |
 |---|---|
 | **Model** | Two kinds of node: a *collection* (has children) and a *document* (Markdown body). Paths, depth, and a version per node supplied by the store |
-| **Markdown reading** | Links, wiki links (`[[name]]`), tags, headings — code is never read as a link |
+| **Markdown reading** | Links, wiki links (`[[name]]`, also in a front matter string: `related: "[[name]]"`), tags, headings — code is never read as a link |
 | **Relation graph** | Backlinks, tag → documents, broken links, orphans. Derived data: it can always be rebuilt from the documents |
 | **Look-ups** | Find sections by their words, read a page at a time, related documents with reasons, what is already there about a new text — each within a given room, worked out from the documents at the time of the question |
 | **Change sets** | Move or rename, delete, split a document into sections, merge documents, add a document, replace its text, append to it and give one of its sections a new body, with links rewritten so they keep meaning what they meant. Operations that only write text can be planned together as one change. A saved plan carries its operations and is applied only if they still give exactly that plan. Every change set is checked: content is preserved or its removal is explicit, links resolve, nothing is orphaned, the change stays within its budget (a count of touched nodes and rewritten bytes). A change is applied whole or not at all, and never over a stale plan |

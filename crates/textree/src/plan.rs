@@ -1241,7 +1241,7 @@ fn plan_link_edit(
                     };
                     Some(Edit {
                         span: span.clone(),
-                        replacement: new_name,
+                        replacement: link.written(&new_name),
                         unit: to_text(&link.range),
                         line: link.line,
                         reason: Some(reason),
@@ -1318,6 +1318,7 @@ fn wiki_name(
             target_span: None,
             angle: false,
             label: None,
+            quoting: None,
         };
         matches!(index.resolve(from, &link), Resolution::Target { path, .. } if path == target)
     };
