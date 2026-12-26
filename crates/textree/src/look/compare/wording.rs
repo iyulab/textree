@@ -83,16 +83,23 @@ impl Gaps {
         (self.counted - self.open) as f64 / (self.counted as f64)
     }
 
+    /// Nothing of the sentence itself is there, only words of what stands around.
+    fn is_bare(&self) -> bool {
+        self.own == 0 && self.open >= 2 && self.counted >= FEW
+    }
+
     /// Whether a sentence of the text is gone.
     pub fn is_lost(&self) -> bool {
-        // Only what it stands under is there, and nothing of the sentence itself.
-        let bare = self.own == 0 && self.open >= 2 && self.counted >= FEW;
-        !self.quiet && (self.firm || bare || self.open >= FEW && self.found() < KEPT)
+        self.is_gap(KEPT)
     }
 
     /// Whether a written sentence says something the text does not.
     pub fn is_new(&self) -> bool {
-        !self.quiet && (self.firm || self.open >= FEW && self.found() < SAID)
+        self.is_gap(SAID)
+    }
+
+    fn is_gap(&self, enough: f64) -> bool {
+        !self.quiet && (self.firm || self.is_bare() || self.open >= FEW && self.found() < enough)
     }
 
     /// Whether what a document has is the sentence itself in other words.
@@ -1065,6 +1072,14 @@ const LIGHT: &[&str] = &[
     "yet",
     "you",
     "your",
+    "anyone",
+    "anything",
+    "everybody",
+    "everyone",
+    "nothing",
+    "somebody",
+    "someone",
+    "something",
     // Saying that something is not known, or that someone said it, is not a thing said of it.
     "according",
     "almost",
