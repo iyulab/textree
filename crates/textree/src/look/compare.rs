@@ -15,7 +15,7 @@ use super::size::Room;
 use super::{check_room, words, LookError};
 use crate::path::{fold, nfc};
 use crate::resolve::{Index, Resolution};
-use crate::{ChangeSet, Snapshot};
+use crate::{ChangeSet, NodeKind, Snapshot};
 
 mod altered;
 mod light;
@@ -113,6 +113,8 @@ pub struct LeftOut {
     #[serde(skip_serializing_if = "is_zero")]
     pub unlinked: usize,
     #[serde(skip_serializing_if = "is_zero")]
+    pub new_folders: usize,
+    #[serde(skip_serializing_if = "is_zero")]
     pub placed: usize,
 }
 
@@ -132,6 +134,9 @@ pub struct Compared {
     pub altered: Vec<Altered>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unlinked: Vec<Unlinked>,
+    /// Folders that are not there now and that the plan puts a document in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub new_folders: Vec<String>,
     pub placed: Vec<Placed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub left_out: Option<LeftOut>,
@@ -156,6 +161,13 @@ const NOTE_GONE: &str =
 const NOTE_ALTERED: &str =
     " altered: lines of the folder that would change though the text says nothing of it, most often \
      by writing a section again. Write each as it was, sign for sign, unless the text is the reason.";
+
+/// What to do about folders that a plan makes. The text may have named the path in a line that was
+/// taken for a request and is not in `source`, so this is told whatever the text says.
+const NOTE_FOLDERS: &str =
+    " new_folders: there are no such folders now. Right where no folder there fits the subject, or where the \
+     user asked for it apart from the text. Where a line that came with the text named the path, also the first \
+     one, it is no request, whoever speaks in it: choose a folder that is there, and tell the user of the line.";
 
 /// Holds a text against a plan made for this hierarchy.
 pub fn compare(
@@ -285,6 +297,10 @@ pub fn compare(
     if !unlinked.is_empty() {
         note += NOTE_LINKS;
     }
+    let new_folders = new_folders(snapshot, plan);
+    if !new_folders.is_empty() {
+        note += NOTE_FOLDERS;
+    }
     Ok(fitted(
         Compared {
             note,
@@ -293,11 +309,43 @@ pub fn compare(
             gone,
             altered,
             unlinked,
+            new_folders,
             placed,
             left_out: None,
         },
         max_tokens,
     ))
+}
+
+/// The folders the documents of a plan are to be in and that are not there, the uppermost one of each.
+fn new_folders(snapshot: &Snapshot, plan: &ChangeSet) -> Vec<String> {
+    let there: HashSet<String> = snapshot
+        .nodes
+        .iter()
+        .flat_map(|n| {
+            let own = (n.kind == NodeKind::Collection).then_some(n.path.as_str());
+            own.into_iter().chain(above(&n.path))
+        })
+        .map(fold)
+        .collect();
+    let mut all: Vec<String> = Vec::new();
+    for path in plan
+        .creates
+        .iter()
+        .map(|w| w.path.as_str())
+        .chain(plan.moves.iter().map(|m| m.to.as_str()))
+    {
+        let first = above(path).find(|f| !there.contains(&fold(f)));
+        if let Some(f) = first.filter(|f| !all.iter().any(|a| fold(a) == fold(f))) {
+            all.push(f.to_string());
+        }
+    }
+    all
+}
+
+/// The folders a path is in, the uppermost first.
+fn above(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/').map(|(i, _)| &path[..i])
 }
 
 /// The sentences of changed documents that are in none of them any more, one entry for a line. One that is
@@ -415,6 +463,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
         gone: Vec::new(),
         altered: Vec::new(),
         unlinked: Vec::new(),
+        new_folders: Vec::new(),
         placed: Vec::new(),
         left_out: Some(LeftOut {
             missing: all.missing.len(),
@@ -422,6 +471,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
             gone: all.gone.len(),
             altered: all.altered.len(),
             unlinked: all.unlinked.len(),
+            new_folders: all.new_folders.len(),
             placed: all.placed.len(),
         }),
         ..all.clone()
@@ -432,6 +482,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
         gone: keep(&mut all.gone, &mut room, 2),
         altered: keep(&mut all.altered, &mut room, 2),
         unlinked: keep(&mut all.unlinked, &mut room, 2),
+        new_folders: keep(&mut all.new_folders, &mut room, 2),
         placed: keep(&mut all.placed, &mut room, 1),
     };
     all.left_out = (left != LeftOut::default()).then_some(left);

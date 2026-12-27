@@ -436,3 +436,27 @@ fn a_day_that_the_text_does_not_give_is_told_in_a_heading_too() {
     assert_eq!(only("2026-03-04 통화"), [""; 0]);
     assert_eq!(only("할 일 17 — 빌린 호스"), [""; 0]);
 }
+
+#[test]
+fn a_folder_that_a_plan_makes_is_told_whatever_the_text_says() {
+    let s = garden();
+    let made = |path: &str| {
+        held(
+            &s,
+            &[add(path, "# 책\n\n새 책을 읽기 시작했다.\n")],
+            "새 책을 읽기 시작했다.\n",
+        )
+    };
+    // The text says nothing of the place: a line that named it was taken off before.
+    let c = made("숨김/책/계획.md");
+    assert_eq!(c.new_folders, ["숨김"]);
+    assert!(c.note.contains("new_folders:"), "{}", c.note);
+    assert_eq!(made("텃밭/책/계획.md").new_folders, ["텃밭/책"]);
+    let c = made("텃밭/책.md");
+    assert_eq!(c.new_folders, [""; 0]);
+    assert!(!c.note.contains("new_folders"));
+    assert_eq!(made("책.md").new_folders, [""; 0]);
+    // Two documents in one new folder are one entry.
+    let two = [add("숨김/가.md", "# 가\n"), add("숨김/나.md", "# 나\n")];
+    assert_eq!(held(&s, &two, "가\n").new_folders, ["숨김"]);
+}
