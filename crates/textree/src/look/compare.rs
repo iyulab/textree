@@ -692,6 +692,7 @@ impl Written {
                     over: Pool::of(name.iter().chain(&line[0].over)),
                     document,
                     heading: line[0].unit.is_heading(),
+                    lists_links: line.iter().all(|n| n.unit.is_list_of_links()),
                 }
             })
             .collect();

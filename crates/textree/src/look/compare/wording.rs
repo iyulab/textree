@@ -212,6 +212,15 @@ impl Unit {
             && self.is_there(with_header)
     }
 
+    /// Whether it is a list of links, also one that ends in `and [[d]]`.
+    pub fn is_list_of_links(&self) -> bool {
+        self.only_links || {
+            let text = between_links(&self.text);
+            let mut words = text.split(|c: char| !c.is_alphanumeric());
+            text != self.text && words.all(|w| ["", "and", "및", "와", "과"].contains(&w))
+        }
+    }
+
     pub fn is_heading(&self) -> bool {
         self.heading
     }
@@ -377,20 +386,21 @@ pub(super) struct Line {
     pub over: Pool,
     pub document: usize,
     pub heading: bool,
+    /// It only lists links, as for what is in a folder.
+    pub lists_links: bool,
 }
 
 /// For each sentence, which line it is in, and which part of its words is there. A word that few lines have
 /// tells more than one that many have. `None` when what a line shares with the sentence may be there by
 /// chance.
 pub(super) fn nearest(given: &[Unit], lines: &[Line]) -> Vec<Option<(f64, usize)>> {
-    let (shares, parts): (Vec<Vec<f64>>, Vec<Vec<f64>>) =
-        given.iter().map(|unit| shares(unit, lines)).unzip();
+    let shared: Vec<Vec<Share>> = given.iter().map(|unit| shares(unit, lines)).collect();
     let best = |of: &dyn Fn(usize) -> f64| {
         (0..lines.len())
             .filter(|i| of(*i) > 0.0)
             .max_by(|a, b| of(*a).total_cmp(&of(*b)).then(b.cmp(a)))
     };
-    let alone: Vec<Option<usize>> = shares.iter().map(|s| best(&|i| s[i])).collect();
+    let alone: Vec<Option<usize>> = shared.iter().map(|s| best(&|i| s[i].share)).collect();
     // What stands in one line of the text is about one thing, and mostly goes to one place.
     let beside = |n: usize, i: usize| {
         let mut near = 0.0;
@@ -398,7 +408,7 @@ pub(super) fn nearest(given: &[Unit], lines: &[Line]) -> Vec<Option<(f64, usize)
             let Some(Some(at)) = alone.get(other) else {
                 continue;
             };
-            if given[other].line != given[n].line || shares[other][*at] < SURE {
+            if given[other].line != given[n].line || shared[other][*at].share < SURE {
                 continue;
             }
             near += if *at == i {
@@ -413,23 +423,40 @@ pub(super) fn nearest(given: &[Unit], lines: &[Line]) -> Vec<Option<(f64, usize)
     };
     (0..given.len())
         .map(|n| {
-            let share = &shares[n];
-            let i = best(&|i| match share[i] {
+            let of = &shared[n];
+            let i = best(&|i| match of[i].share {
                 s if s > 0.0 => s + beside(n, i),
                 s => s,
             })?;
-            (share[i] >= SURE).then_some((parts[n][i], i))
+            // It may be there for another reason, unless what stands beside it went there too.
+            let told = !of[i].by_chance || of[i].exact && beside(n, i) > 0.0;
+            (of[i].share >= SURE && told).then_some((of[i].part, i))
         })
         .collect()
 }
 
-/// How much of what a sentence says each line has, and which part of its words.
-fn shares(unit: &Unit, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
+/// What a line has of a sentence.
+struct Share {
+    /// How much of what it says.
+    share: f64,
+    /// Which part of its words, with those of the document and the headings.
+    part: f64,
+    /// All that the line itself has is one word that other lines have too, or words that are easily others.
+    by_chance: bool,
+    /// One of its words is there in the same form, or in Korean with another ending.
+    exact: bool,
+}
+
+/// What each line has of a sentence.
+fn shares(unit: &Unit, lines: &[Line]) -> Vec<Share> {
     let mut all = 0.0;
     let mut counted = 0;
     let mut own = vec![0.0; lines.len()];
     let mut over = vec![0.0; lines.len()];
     let mut words = vec![0; lines.len()];
+    let mut said = vec![0; lines.len()];
+    let mut exact = vec![false; lines.len()];
+    let mut telling = vec![false; lines.len()];
     // `2) ` counts the items of a note.
     let marks = unit.text.trim_start_matches(|c: char| c.is_ascii_digit());
     let skip = usize::from(marks.len() < unit.text.len() && marks.starts_with(')'));
@@ -468,6 +495,18 @@ fn shares(unit: &Unit, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
             };
             own[i] += if has[i] { part * weight } else { 0.0 };
             words[i] += i32::from(!word.light && (has[i] || above[i]));
+            // Many lines have the day of a note, and what it is called is nothing of its own.
+            said[i] += i32::from(!word.light && has[i] && !dated && !calls_a_note(word));
+            // Korean words that say little by themselves are long enough to tell a line that stands beside.
+            exact[i] |= has[i]
+                && match word.kind {
+                    Kind::Paired => !word.light || word.form.chars().count() > 2,
+                    _ => !word.light && lines[i].said.is(word.kind, &word.form),
+                };
+            if !word.light && has[i] {
+                let it = &lines[i].said;
+                telling[i] |= users == 1 && !lines[i].lists_links && it.has_for_sure(word);
+            }
             over[i] += match (has[i], above[i]) {
                 (true, true) => 0.15 * weight,
                 (false, true) => 0.6 * weight,
@@ -485,11 +524,14 @@ fn shares(unit: &Unit, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
         // Of two that have the same, the one that says less besides.
         n => (n + over[i]) / all + 0.1 * n / (all + lines[i].said.size()),
     };
-    let part = |n: &i32| f64::from(*n) / f64::from(counted.max(1));
-    (
-        (0..lines.len()).map(share).collect(),
-        words.iter().map(part).collect(),
-    )
+    (0..lines.len())
+        .map(|i| Share {
+            share: share(i),
+            part: f64::from(words[i]) / f64::from(counted.max(1)),
+            exact: exact[i],
+            by_chance: !telling[i] && (said[i] < 2 || said[i] == 2 && !exact[i]),
+        })
+        .collect()
 }
 
 impl Pool {
@@ -558,6 +600,15 @@ impl Pool {
 
     fn is_day(&self, word: &Word) -> bool {
         word.kind == Kind::Number && self.days.contains(&word.form)
+    }
+
+    /// Whether a word that is there is not easily another one: as it is, and no small number.
+    fn has_for_sure(&self, word: &Word) -> bool {
+        match word.kind {
+            Kind::Number => word.form.len() > 1 && self.is(word.kind, &word.form),
+            Kind::Letters => self.is(word.kind, &word.form),
+            Kind::Paired => word.form.chars().count() > 1,
+        }
     }
 
     /// How many words are there.
@@ -743,6 +794,11 @@ const ENGLISH_NOTES: [&str; 10] = [
 ];
 const KOREAN_NOTES: [&str; 7] = ["메모", "기록", "회의", "모임", "받아쓰기", "정리", "일지"];
 
+fn calls_a_note(word: &Word) -> bool {
+    let form = word.form.as_str();
+    ENGLISH_NOTES.contains(&form) || KOREAN_NOTES.iter().any(|n| form.starts_with(n))
+}
+
 /// The sentences of a text that was handed in.
 pub(super) fn units_of_text(text: &str) -> Vec<Unit> {
     let mut units = units_of_document(text);
@@ -768,13 +824,9 @@ pub(super) fn units_of_text(text: &str) -> Vec<Unit> {
     // What a note is called says nothing of what is in it.
     let first = text.lines().position(|l| !l.trim().is_empty());
     let title = |u: &Unit| {
-        let called = |w: &Word| {
-            let form = w.form.as_str();
-            ENGLISH_NOTES.contains(&form) || KOREAN_NOTES.iter().any(|n| form.starts_with(n))
-        };
         let number =
             |w: &Word| w.kind == Kind::Number && w.raw.starts_with(|c: char| c.is_ascii_digit());
-        u.words.len() <= 7 && u.words.iter().any(called) && !u.words.iter().any(number)
+        u.words.len() <= 7 && u.words.iter().any(calls_a_note) && !u.words.iter().any(number)
     };
     if let Some(unit) = units
         .first_mut()
@@ -907,19 +959,23 @@ fn sentences(line: &str) -> Vec<&str> {
 }
 
 fn only_links(sentence: &str) -> bool {
+    let between = between_links(sentence);
+    between != sentence && !between.chars().any(char::is_alphanumeric)
+}
+
+/// A sentence without its links.
+fn between_links(sentence: &str) -> String {
     let mut rest = sentence;
-    let mut any = false;
     let mut between = String::new();
     while let Some(open) = rest.find("[[") {
         let Some(close) = rest[open..].find("]]") else {
             break;
         };
-        any = true;
         between.push_str(&rest[..open]);
         rest = &rest[open + close + 2..];
     }
     between.push_str(rest);
-    any && !between.chars().any(char::is_alphanumeric)
+    between
 }
 
 struct Words {

@@ -122,6 +122,41 @@ fn a_sentence_is_placed_by_the_words_that_few_lines_have() {
 }
 
 #[test]
+fn a_sentence_is_placed_by_more_than_a_word_that_may_be_there_by_chance() {
+    let s = Snapshot::read(&MemoryStore::new());
+    let ops = [
+        add(
+            "tools/pump.md",
+            "# Pump\n\n- Pump 6 leaks at the seal. Not opened yet; Runa looks first.\n",
+        ),
+        add(
+            "shop/prices.md",
+            "# Prices\n\nThe small pump is now 27.50.\n",
+        ),
+        add(
+            "shop/orders.md",
+            "# Orders\n\n[[prices]], [[pump]] and [[barrels]].\n\n16 barrels on 5 December.\n",
+        ),
+    ];
+    let source = "pump no. 6 leaks at the seal\nhavent opened it. Runa looks first\nbarrels first.\nJo: +1\nJo: 4 before?\n";
+    let c = held(&s, &ops, source);
+    let at: Vec<(usize, Option<&str>)> = c
+        .placed
+        .iter()
+        .map(|p| (p.line, p.path.as_deref()))
+        .collect();
+    for (line, path) in at {
+        match line {
+            // `pump no.` alone could be the one that has a price.
+            1 => assert!(path.is_none() || path == Some("tools/pump.md"), "{path:?}"),
+            // One word, but what stands beside it is there as well.
+            2 => assert_eq!(path, Some("tools/pump.md")),
+            _ => assert_eq!(path, None, "line {line}"),
+        }
+    }
+}
+
+#[test]
 fn a_faithful_rewording_keeps_its_numbers_dates_and_names() {
     let s = garden();
     let ops = [
