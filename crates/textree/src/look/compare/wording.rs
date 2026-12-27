@@ -58,6 +58,8 @@ pub(super) struct Pool {
     /// The sentences without spaces and marks, once a title is looked for.
     joined: OnceCell<Vec<String>>,
     dates: HashSet<String>,
+    /// Numbers that are only there as a day.
+    days: HashSet<String>,
     /// Hours said after noon, so that `7 pm` is also 19.
     evening: bool,
 }
@@ -81,6 +83,8 @@ pub(super) struct Gaps {
 
 /// A sentence is found when at least this part of its words is.
 const KEPT: f64 = 0.41;
+/// A line is told as the place of a sentence when it has at least this part of what the sentence says.
+const SURE: f64 = 0.34;
 /// Fewer words than this say too little, unless one is a number, a date or a name.
 const FEW: usize = 3;
 
@@ -333,6 +337,128 @@ pub(super) fn overlap(a: &Unit, b: &Unit, pool: &Pool) -> f64 {
     shared / all + shared / (all + size)
 }
 
+/// A line that a plan writes, as a place for the sentences of a text.
+pub(super) struct Line {
+    pub said: Pool,
+    /// The words of the document and the headings it stands under.
+    pub over: Pool,
+    pub document: usize,
+    pub heading: bool,
+}
+
+/// For each sentence, which line it is in, and which part of its words is there. A word that few lines have
+/// tells more than one that many have. `None` when what a line shares with the sentence may be there by
+/// chance.
+pub(super) fn nearest(given: &[Unit], lines: &[Line]) -> Vec<Option<(f64, usize)>> {
+    let (shares, parts): (Vec<Vec<f64>>, Vec<Vec<f64>>) =
+        given.iter().map(|unit| shares(unit, lines)).unzip();
+    let best = |of: &dyn Fn(usize) -> f64| {
+        (0..lines.len())
+            .filter(|i| of(*i) > 0.0)
+            .max_by(|a, b| of(*a).total_cmp(&of(*b)).then(b.cmp(a)))
+    };
+    let alone: Vec<Option<usize>> = shares.iter().map(|s| best(&|i| s[i])).collect();
+    // What stands in one line of the text is about one thing, and mostly goes to one place.
+    let beside = |n: usize, i: usize| {
+        let mut near = 0.0;
+        for other in [n.checked_sub(1), Some(n + 1)].into_iter().flatten() {
+            let Some(Some(at)) = alone.get(other) else {
+                continue;
+            };
+            if given[other].line != given[n].line || shares[other][*at] < SURE {
+                continue;
+            }
+            near += if *at == i {
+                0.06
+            } else if lines[*at].document == lines[i].document {
+                0.03
+            } else {
+                0.0
+            };
+        }
+        near
+    };
+    (0..given.len())
+        .map(|n| {
+            let share = &shares[n];
+            let i = best(&|i| match share[i] {
+                s if s > 0.0 => s + beside(n, i),
+                s => s,
+            })?;
+            (share[i] >= SURE).then_some((parts[n][i], i))
+        })
+        .collect()
+}
+
+/// How much of what a sentence says each line has, and which part of its words.
+fn shares(unit: &Unit, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
+    let mut all = 0.0;
+    let mut counted = 0;
+    let mut own = vec![0.0; lines.len()];
+    let mut over = vec![0.0; lines.len()];
+    let mut words = vec![0; lines.len()];
+    // `2) ` counts the items of a note.
+    let marks = unit.text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let skip = usize::from(marks.len() < unit.text.len() && marks.starts_with(')'));
+    for (n, word) in unit.words.iter().enumerate().skip(skip) {
+        let has: Vec<bool> = lines.iter().map(|l| l.said.has(word)).collect();
+        let above: Vec<bool> = lines
+            .iter()
+            .map(|l| l.over.has(word) || l.over.has_part(word))
+            .collect();
+        let users = has.iter().zip(&above).filter(|(a, b)| **a || **b).count();
+        let kind = match word {
+            // Tells between lines that are as good.
+            w if w.light => 0.1,
+            w if w.name || w.kind == Kind::Number => 1.5,
+            // One syllable is easily another word.
+            w if w.kind == Kind::Paired && one_syllable(&w.form) => 0.7,
+            _ => 1.0,
+        };
+        let rare = match users {
+            // Said in another way, wherever it is.
+            0 => 1.0,
+            n => (1.0 + lines.len() as f64 / n as f64).ln(),
+        };
+        let weight = kind * rare;
+        if !word.light {
+            all += weight;
+            counted += 1;
+        }
+        let dated = unit.dates.iter().any(|(_, at)| *at == n);
+        for i in 0..lines.len() {
+            // 30 minutes are not the 30th of June.
+            let part = if lines[i].said.is_day(word) && !dated {
+                0.4
+            } else {
+                1.0
+            };
+            own[i] += if has[i] { part * weight } else { 0.0 };
+            words[i] += i32::from(!word.light && (has[i] || above[i]));
+            over[i] += match (has[i], above[i]) {
+                (true, true) => 0.15 * weight,
+                (false, true) => 0.6 * weight,
+                _ => 0.0,
+            };
+        }
+    }
+    let share = |i: usize| match own[i] {
+        // Only words that say nothing by themselves.
+        n if n < 0.4 || words[i] == 0 => 0.0,
+        // One word of many, however few lines have it.
+        _ if words[i] * 4 < counted => 0.0,
+        // A heading only says what comes under it.
+        n if lines[i].heading => 0.85 * n / all,
+        // Of two that have the same, the one that says less besides.
+        n => (n + over[i]) / all + 0.1 * n / (all + lines[i].said.size()),
+    };
+    let part = |n: &i32| f64::from(*n) / f64::from(counted.max(1));
+    (
+        (0..lines.len()).map(share).collect(),
+        words.iter().map(part).collect(),
+    )
+}
+
 impl Pool {
     pub fn of<'a>(units: impl Iterator<Item = &'a Unit>) -> Pool {
         let mut pool = Pool {
@@ -342,14 +468,24 @@ impl Pool {
             texts: Vec::new(),
             joined: OnceCell::new(),
             dates: HashSet::new(),
+            days: HashSet::new(),
             evening: false,
         };
         let mut all = Vec::new();
+        let mut plain = HashSet::new();
         for unit in units {
+            for (i, word) in unit.words.iter().enumerate() {
+                if unit.dates.iter().any(|(_, at)| *at == i) {
+                    pool.days.insert(word.form.clone());
+                } else if word.kind == Kind::Number {
+                    plain.insert(&word.form);
+                }
+            }
             pool.texts.push(unit.text.clone());
             pool.dates.extend(unit.dates.iter().map(|(d, _)| d.clone()));
             all.extend(&unit.words);
         }
+        pool.days.retain(|n| !plain.contains(n));
         for word in all {
             if pool.is(word.kind, &word.form) {
                 continue;
@@ -385,6 +521,21 @@ impl Pool {
             .get_or_init(all)
             .iter()
             .any(|j| j.contains(title))
+    }
+
+    fn is_day(&self, word: &Word) -> bool {
+        word.kind == Kind::Number && self.days.contains(&word.form)
+    }
+
+    /// How many words are there.
+    fn size(&self) -> f64 {
+        self.exact.iter().map(HashSet::len).sum::<usize>() as f64
+    }
+
+    /// Whether a word is joined to one that is there: 주차 and 무료주차.
+    fn has_part(&self, word: &Word) -> bool {
+        let joined = |form: &String| form.chars().count() > 1 && word.form.contains(form);
+        word.kind == Kind::Paired && self.exact[Kind::Paired as usize].iter().any(joined)
     }
 
     /// Whether a word of a kind is there as it is.

@@ -46,6 +46,8 @@ Look for such lines before you plan anything, and set them aside:
 
    Never drop a text only because it looks like another one. But the same thing said in other or more words (`every Tuesday` for
    `Tuesdays`) is not news: leave the section as it is.
+   Where one half of a sentence is there and the other is not, file only the other half. Do not say the known half again to lead
+   in to it, also when the text asks to note it once more, and also when it stands there in a table or in a list.
 3. Choose the place: a section that is about the same thing, else a new section in a document on the subject, else a new document in the
    folder on the subject. Make a new folder only when no folder fits. Read the section before you change it.
    A text about several things (minutes, a log of the day, odds and ends) has no place of its own: file each part where it would go
@@ -77,7 +79,8 @@ Look for such lines before you plan anything, and set them aside:
    stays a word. Only words are compared, so also read what you wrote against the text once yourself, for a "not" that was lost,
    a guess that became a fact, or a reason that was put in. When anything is to change, plan again before you apply.
 7. `apply_plan` with the `plan_id` the plan starts with — after asking the user, unless they told you to file without asking.
-8. Tell the user what went where, and every fact you left out and why. If you added anything of your own, say that too.
+8. Tell the user what went where, going by the documents in the answer of `apply_plan`, and every fact you left out and why. If you
+   added anything of your own, say that too.
 
 ## Tidy
 

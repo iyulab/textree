@@ -86,6 +86,39 @@ fn a_smooth_retelling_shows_what_it_left_out_and_what_it_made_up() {
     assert!(c.note.contains("Words are compared, not meaning"));
     let lost = c.placed.iter().find(|p| p.line == 4).unwrap();
     assert_eq!((lost.path.as_ref(), lost.at), (None, None));
+    // The line that says it, not another one about soil; and of a sentence that is not whole there, the line that has the rest.
+    let at: Vec<Option<usize>> = c.placed.iter().map(|p| p.at).collect();
+    assert_eq!(at, [None, Some(11), Some(12), Some(12), None]);
+}
+
+#[test]
+fn a_sentence_is_placed_by_the_words_that_few_lines_have() {
+    let s = Snapshot::read(&MemoryStore::new());
+    let ops = [
+        add("행사/야시장.md", "# 야시장\n\n1. 다시 연다. 5월 첫 토요일 (3/11 상인회 회의).\n"),
+        add(
+            "행사/쿠폰.md",
+            "# 쿠폰\n\n1. 더 찍지 않는다 (3/11 상인회 회의).\n2. 돌아다니는 것은 6월 30일까지만 받는다.\n",
+        ),
+        add("시설/주차.md", "# 주차\n\n1. 4월 1일부터 1시간 동안 돈을 받지 않는다.\n"),
+    ];
+    let source = "2) 무료주차 30분 → 1시간. 4월 1일부터\n5) 쿠폰은 이제 그만 찍음. 돌아다니는건 6월 30일까지만 받아줌\n야시장 다시 함 5월 첫 토욜\n";
+    let c = held(&s, &ops, source);
+    let at: Vec<(&str, Option<&str>)> = c
+        .placed
+        .iter()
+        .map(|p| (p.text.as_str(), p.path.as_deref()))
+        .collect();
+    for (text, path) in at {
+        let want = match text {
+            t if t.contains("주차") || t.contains("4월") => "시설/주차.md",
+            t if t.contains("쿠폰") || t.contains("돌아다니는") => "행사/쿠폰.md",
+            _ => "행사/야시장.md",
+        };
+        assert!(path.is_none() || path == Some(want), "{text}: {path:?}");
+    }
+    let found = c.placed.iter().filter(|p| p.path.is_some()).count();
+    assert!(found >= 4, "{:?}", c.placed);
 }
 
 #[test]

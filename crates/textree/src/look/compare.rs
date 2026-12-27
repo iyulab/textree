@@ -20,7 +20,7 @@ use crate::{ChangeSet, Snapshot};
 mod light;
 mod wording;
 
-use wording::{Pool, Unit};
+use wording::{Line, Pool, Unit};
 
 /// A sentence of the text that was not found in what is planned.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -50,7 +50,7 @@ pub struct Placed {
     pub line: usize,
     /// How it starts.
     pub text: String,
-    /// The document it is in; `None` when it was not found.
+    /// The document it is in, or most of it when something is missing; `None` when that cannot be told.
     pub path: Option<String>,
     /// The line there, once the plan is applied.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -115,6 +115,9 @@ pub struct Compared {
     pub left_out: Option<LeftOut>,
 }
 
+/// A sentence with something missing is placed where this part of it is.
+const MOST: f64 = 0.5;
+
 const NOTE: &str =
     "Words are compared, not meaning: a claim changed in the same words is not seen here.";
 /// What to do about names without a link, for they are easily passed over.
@@ -143,7 +146,6 @@ pub fn compare(
 
     let mut placed: Vec<Option<(String, usize, bool)>> = Vec::with_capacity(given.len());
     let mut missing: Vec<(usize, Vec<String>)> = Vec::new();
-    let mut nearest: Vec<Option<&New>> = Vec::with_capacity(given.len());
     let mut gaps = Vec::with_capacity(given.len());
     for unit in &given {
         let best = written
@@ -158,14 +160,15 @@ pub fn compare(
             });
         let near = best.and_then(|(_, n)| written.near.get(&(n.path.clone(), n.section)));
         gaps.push(unit.gaps(&new, Some(&written.above), near));
-        nearest.push(best.map(|(_, n)| n));
     }
-    for (i, (gaps, nearest)) in gaps.into_iter().zip(nearest).enumerate() {
-        if gaps.is_lost() {
-            placed.push(None);
+    let places = written.places_of(&given);
+    for (i, (gaps, at)) in gaps.into_iter().zip(places).enumerate() {
+        // Of one that is not whole there, most has to be there to say that it is the place.
+        let lost = gaps.is_lost();
+        let at = at.filter(|(part, ..)| !lost || *part >= MOST);
+        placed.push(at.map(|(_, path, line)| (path.to_string(), line, false)));
+        if lost {
             missing.push((i, gaps.words));
-        } else {
-            placed.push(nearest.map(|n| (n.path.clone(), n.line, false)));
         }
     }
     // What the plan does not write may have been there before.
@@ -395,6 +398,8 @@ struct New {
     path: String,
     line: usize,
     section: usize,
+    /// The headings it stands under.
+    over: Vec<Unit>,
     unit: Unit,
 }
 
@@ -478,6 +483,7 @@ impl Written {
                     path: path.to_string(),
                     line: unit.line,
                     section,
+                    over: trail.iter().map(|h| wording::name_of(h)).collect(),
                     unit,
                 });
             }
@@ -490,6 +496,33 @@ impl Written {
         }
         out.above = Pool::of(above.iter());
         out
+    }
+
+    /// The written line each sentence of the text is in, where one can be told from the others.
+    fn places_of(&self, given: &[Unit]) -> Vec<Option<(f64, &str, usize)>> {
+        let lines: Vec<&[New]> = self
+            .new
+            .chunk_by(|a, b| a.path == b.path && a.line == b.line)
+            .collect();
+        let mut document = 0;
+        let as_places: Vec<Line> = lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| {
+                document += usize::from(i > 0 && lines[i - 1][0].path != line[0].path);
+                let name = [wording::name_of(&line[0].path)];
+                Line {
+                    said: Pool::of(line.iter().map(|n| &n.unit)),
+                    over: Pool::of(name.iter().chain(&line[0].over)),
+                    document,
+                    heading: line[0].unit.is_heading(),
+                }
+            })
+            .collect();
+        wording::nearest(given, &as_places)
+            .into_iter()
+            .map(|at| at.map(|(part, i)| (part, lines[i][0].path.as_str(), lines[i][0].line)))
+            .collect()
     }
 
     fn was_there(&self, unit: &Unit) -> bool {
