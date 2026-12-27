@@ -417,3 +417,22 @@ fn a_line_that_changes_on_the_way_is_told_and_news_is_not() {
         []
     );
 }
+
+#[test]
+fn a_day_that_the_text_does_not_give_is_told_in_a_heading_too() {
+    let s = garden();
+    let only = |heading: &str| -> Vec<String> {
+        let content = format!("\n## {heading}\n\n호스는 12일까지 돌려준다.\n");
+        let c = held(
+            &s,
+            &[append("텃밭/물주기.md", &content)],
+            "3월 4일 통화. 호스는 12일까지 돌려줘야 함\n",
+        );
+        c.added.into_iter().flat_map(|a| a.only).collect()
+    };
+    assert_eq!(only("빌린 것 (2026-12-27 통화)").len(), 1);
+    assert_eq!(only("12월 27일 통화").len(), 1);
+    assert_eq!(only("3월 4일 통화"), [""; 0]);
+    assert_eq!(only("2026-03-04 통화"), [""; 0]);
+    assert_eq!(only("할 일 17 — 빌린 호스"), [""; 0]);
+}

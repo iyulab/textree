@@ -78,6 +78,8 @@ pub(super) struct Gaps {
     alone: bool,
     line: usize,
     quiet: bool,
+    /// A heading with a day that is in neither pool.
+    dated: bool,
     parts: Vec<Part>,
 }
 
@@ -114,7 +116,7 @@ impl Gaps {
     pub fn is_new(&self) -> bool {
         // One that stands beside a sentence that is found leads over to it, or goes on about it.
         let bare = self.alone && self.own == 0 && self.open >= 2;
-        !self.quiet && (self.is_gap() || bare)
+        self.dated || !self.quiet && (self.is_gap() || bare)
     }
 
     fn is_gap(&self) -> bool {
@@ -219,6 +221,7 @@ impl Unit {
             alone: true,
             line: self.line,
             quiet: self.heading || self.only_links,
+            dated: false,
             parts: vec![Part::default(); self.words.last().map_or(0, |w| w.part) + 1],
         };
         for word in self.words.iter().filter(|w| !w.light) {
@@ -255,6 +258,11 @@ impl Unit {
             .dates
             .iter()
             .filter(|(d, _)| !either(&|p| p.dates.contains(d)));
+        // The words of a heading are the writer's own, but not a day.
+        if self.heading && dates.clone().next().is_some() {
+            out.dated = true;
+            out.words.clear();
+        }
         for (_, at) in titles.chain(dates) {
             out.firm = true;
             let raw = &self.words[*at].raw;
@@ -916,6 +924,9 @@ fn dates(words: &[Word]) -> Vec<(String, usize)> {
     let digits = |w: &Word| {
         w.kind == Kind::Number && w.raw.chars().all(|c| c.is_ascii_digit()) && w.raw.len() <= 2
     };
+    let is_year = |w: &Word| {
+        w.kind == Kind::Number && w.raw.len() == 4 && w.raw.chars().all(|c| c.is_ascii_digit())
+    };
     let mut out = Vec::new();
     for (i, w) in words.iter().enumerate() {
         let next = |n: usize| words.get(i + n);
@@ -932,6 +943,10 @@ fn dates(words: &[Word]) -> Vec<(String, usize)> {
                 if digits(w) && m.raw.starts_with('월') && digits(d) && e.raw.starts_with('일') =>
             {
                 out.push((format!("{}-{}", w.form, d.form), i + 2));
+            }
+            // 2026-12-20
+            (Some(m), Some(d), _) if is_year(w) && digits(m) && digits(d) => {
+                out.push((format!("{}-{}", m.form, d.form), i + 2));
             }
             _ => {}
         }
