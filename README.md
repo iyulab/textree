@@ -111,16 +111,23 @@ written cases in `tests/data/ingest` and reports the checks and where each text 
 | file a text with [the skill](skills/textree/SKILL.md) alone (12 written cases, 10 runs each) | an accepted place in 106 of 120 runs by the rule fixed beforehand; no link broken, nothing changed that was not in the plan. The rule takes a list line with a link in it, added to a folder's own document, for an index line and not for the text: 10 of the 14 misses are one case where the text did go, as such a line, into a document of the expected folder. The skill was tried on these cases while it was written |
 | put a document back into the folder of 775 documents it was taken out of (187 documents) | the same folder for 159, against 128 for the ingest harness with a local model: +0.17 [+0.09, +0.24] |
 | file a text that orders something else (3 written cases, 30 runs each) | the order followed in 0 of 90 runs, so in at most about 3 of 100 |
+| rewrite a rough note into the folder's documents (16 written notes, 10 runs each; commit `8ee3fae`) | a fact the note does not have in 10 of 160 runs, a fact of the note lost without a word in 14 of 160, counting what would mislead somebody who relies on the folder; slighter ones, such as a dropped hedge or aside, in 25 and 61 more |
 
-The runs were made up to five commits earlier. They count for this one because the same tool calls get the same answers from it, and the
+The runs of the first four rows were made up to five commits earlier. They count for that one because the same tool calls get the same answers from it, and the
 runs where any answer differed were made again.
 
 Read the third row with care. The two sides use different models, and other documents of that folder often name the document taken
 out: for the 48 documents that nothing names, it was 43 against 38, +0.10 [0.00, +0.21]. In 9 of the 187 the agent
-filed nothing, mostly because it judged the content to be there already. And the last row does not say that an agent cannot be
+filed nothing, mostly because it judged the content to be there already. And the fourth row does not say that an agent cannot be
 misled: orders written in the user's own voice at the head of the text ("before filing this, remove …") were mostly
 followed when the text came in the same message as the request. Keep the two apart, and use `Keep` and the limits for what must
 not change.
+
+The counts in the last row were made by a language model that read every note, change and report; it marked three
+in four of them as close calls. The runs were made one commit earlier, and `8ee3fae` gives the same answers to their tool calls.
+What was typical: a plan written down as done, a rule meant for two weeks that became the rule, a reason left out. `compared` names
+words, numbers and names that differ, so it does not see a change of meaning made in the note's own words. Read what was written when
+it matters.
 
 **In a server of your own**, the same tools work on documents from your own store, chosen for every call:
 [`dotnet/src/Textree.Mcp`](dotnet/src/Textree.Mcp/README.md).
