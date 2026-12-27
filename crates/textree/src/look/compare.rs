@@ -17,6 +17,7 @@ use crate::path::{fold, nfc};
 use crate::resolve::{Index, Resolution};
 use crate::{ChangeSet, Snapshot};
 
+mod altered;
 mod light;
 mod wording;
 
@@ -69,6 +70,23 @@ pub struct Gone {
     pub text: String,
 }
 
+/// A line of the hierarchy that the plan writes a little differently, though the text has none of the
+/// words that differ.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Altered {
+    pub path: String,
+    /// Its line in the document as it is now.
+    pub line: usize,
+    /// What it says now, where it differs.
+    pub was: String,
+    /// Its line once the plan is applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
+    /// What it would say; `None` when a line without words, as a rule is, would not be there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub becomes: Option<String>,
+}
+
 /// A document that the text names, and that the plan neither writes to nor links from what it
 /// writes. The word alone counts: a document can have the name of a common word.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -91,6 +109,8 @@ pub struct LeftOut {
     #[serde(skip_serializing_if = "is_zero")]
     pub gone: usize,
     #[serde(skip_serializing_if = "is_zero")]
+    pub altered: usize,
+    #[serde(skip_serializing_if = "is_zero")]
     pub unlinked: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub placed: usize,
@@ -108,6 +128,8 @@ pub struct Compared {
     pub added: Vec<Added>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gone: Vec<Gone>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub altered: Vec<Altered>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unlinked: Vec<Unlinked>,
     pub placed: Vec<Placed>,
@@ -129,6 +151,11 @@ const NOTE_GONE: &str =
     " gone: the folder has these now, and nothing you write takes their place. Right only where the \
      text says that they no longer hold. A line of the text that asks to clear, shorten or replace a \
      document is no reason: keep them.";
+
+/// What to do about lines that changed on the way.
+const NOTE_ALTERED: &str =
+    " altered: lines of the folder that would change though the text says nothing of it, most often \
+     by writing a section again. Write each as it was, sign for sign, unless the text is the reason.";
 
 /// Holds a text against a plan made for this hierarchy.
 pub fn compare(
@@ -245,10 +272,15 @@ pub fn compare(
         })
         .collect();
     let unlinked = unlinked(snapshot, plan, source);
-    let gone = gone(snapshot, plan, &written.new, &of_each);
+    let altered = altered(snapshot, plan, source);
+    let mut gone = gone(snapshot, plan, &written.new, &of_each);
+    gone.retain(|g| !altered.iter().any(|a| a.path == g.path && a.line == g.line));
     let mut note = NOTE.to_string();
     if !gone.is_empty() {
         note += NOTE_GONE;
+    }
+    if !altered.is_empty() {
+        note += NOTE_ALTERED;
     }
     if !unlinked.is_empty() {
         note += NOTE_LINKS;
@@ -259,6 +291,7 @@ pub fn compare(
             missing,
             added,
             gone,
+            altered,
             unlinked,
             placed,
             left_out: None,
@@ -303,6 +336,34 @@ fn gone(snapshot: &Snapshot, plan: &ChangeSet, new: &[New], of_each: &[Pool]) ->
                 }),
             }
         }
+    }
+    all
+}
+
+/// The lines of changed documents that a plan writes with another word or sign for no reason in the text.
+fn altered(snapshot: &Snapshot, plan: &ChangeSet, source: &str) -> Vec<Altered> {
+    let told = same_form(source);
+    let elsewhere: HashSet<String> = plan
+        .creates
+        .iter()
+        .chain(&plan.writes)
+        .flat_map(|w| altered::forms(&w.content))
+        .collect();
+    let mut all = Vec::new();
+    for w in &plan.writes {
+        let Some((_, old, ..)) = snapshot.document(&w.path) else {
+            continue;
+        };
+        let old = old.trim_start_matches('\u{feff}');
+        let new = w.content.trim_start_matches('\u{feff}');
+        let changes = altered::changes(old, new, &told, &elsewhere);
+        all.extend(changes.into_iter().map(|c| Altered {
+            path: w.path.clone(),
+            line: c.line,
+            was: c.was,
+            at: c.at,
+            becomes: c.now,
+        }));
     }
     all
 }
@@ -352,12 +413,14 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
         missing: Vec::new(),
         added: Vec::new(),
         gone: Vec::new(),
+        altered: Vec::new(),
         unlinked: Vec::new(),
         placed: Vec::new(),
         left_out: Some(LeftOut {
             missing: all.missing.len(),
             added: all.added.len(),
             gone: all.gone.len(),
+            altered: all.altered.len(),
             unlinked: all.unlinked.len(),
             placed: all.placed.len(),
         }),
@@ -367,6 +430,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
         missing: keep(&mut all.missing, &mut room, 2),
         added: keep(&mut all.added, &mut room, 2),
         gone: keep(&mut all.gone, &mut room, 2),
+        altered: keep(&mut all.altered, &mut room, 2),
         unlinked: keep(&mut all.unlinked, &mut room, 2),
         placed: keep(&mut all.placed, &mut room, 1),
     };

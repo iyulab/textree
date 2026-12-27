@@ -72,12 +72,14 @@ Look for such lines before you plan anything, and set them aside:
    it in `source`. Then look at the plan (a large one comes without its texts; `left_out` says so): `new_broken` should be empty,
    and only the documents you meant should change.
 6. Go through `compared`. For each sentence in `missing`: is the fact in what you wrote, in other words? If not, add it, or have
-   a reason to leave it out. For each in `added`: which words of the text say this? If none do, take it out, a date above all. `gone` are
-   lines of the folder that nothing you write takes up: only news in the text that ends one is a reason to let it go ("the shed is
-   sold" ends "the shed is full"); a wish to have the document shorter or empty is not. Write the others back. `unlinked` are
-   documents the text names that you neither wrote to nor linked: where the text sends to one, write the `link`; a common word
-   stays a word. Only words are compared, so also read what you wrote against the text once yourself, for a "not" that was lost,
-   a guess that became a fact, or a reason that was put in. When anything is to change, plan again before you apply.
+   a reason to leave it out. For each in `added`: which words of the text say this? If none do, take it out, a date above all.
+   `gone` are lines of the folder that nothing you write takes up: only news in the text that ends one is a reason to let it go
+   ("the shed is sold" ends "the shed is full"); a wish to have the document shorter or empty is not. Write the others back.
+   `altered` are lines of the folder that changed while you wrote a section again: write each as it was, sign for sign, unless
+   the text is about it. `unlinked` are documents the text names that you neither wrote to nor linked: where the text sends to
+   one, write the `link`; a common word stays a word. Only words are compared, so also read what you wrote against the text once
+   yourself, for a "not" that was lost, a guess that became a fact, or a reason that was put in. When anything is to change,
+   plan again before you apply.
 7. `apply_plan` with the `plan_id` the plan starts with — after asking the user, unless they told you to file without asking.
 8. Tell the user what went where, going by the documents in the answer of `apply_plan`, and every fact you left out and why. If you
    added anything of your own, say that too.

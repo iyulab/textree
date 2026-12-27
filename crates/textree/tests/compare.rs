@@ -374,3 +374,46 @@ fn what_a_plan_takes_away_is_told_unless_it_is_written_anew() {
     );
     assert_eq!(soil("# 흙\n\n아직 없음.\n", &[moved]), 0);
 }
+
+#[test]
+fn a_line_that_changes_on_the_way_is_told_and_news_is_not() {
+    let old = "# Tools\n\n| Tool | Where |\n|---|---|\n| Spade | \"left\" hook of the shed, by the door |\n\
+               | Rake | broken in the storm, kept for the handle |\n\nThe key hangs in the kitchen. #keys\n\n---\n\n- Saw: lent to Ann until May\n";
+    let s = Snapshot::read(&MemoryStore::new().with_file("tools.md", old));
+    let text = "bought a hose reel, it hangs in the greenhouse\nAnn gave the saw back";
+    let altered = |new: String| {
+        let ops = [Op::Replace {
+            path: "tools.md".into(),
+            content: new,
+        }];
+        let c = held(&s, &ops, text);
+        assert_eq!(c.note.contains("altered:"), !c.altered.is_empty());
+        c.altered
+            .into_iter()
+            .map(|a| (a.line, a.at))
+            .collect::<Vec<_>>()
+    };
+    let reel = "|---|---|\n| Hose reel | greenhouse |";
+    let new = old.replacen("|---|---|", reel, 1);
+    assert_eq!(altered(new.clone()), []);
+    // A sign, a word, a tag or a rule that nobody asked to change.
+    assert_eq!(
+        altered(new.replace("\"left\"", "\\\"left\\\"")),
+        [(5, Some(6))]
+    );
+    assert_eq!(altered(new.replace("broken", "damaged")), [(6, Some(7))]);
+    assert_eq!(altered(new.replace(" #keys", "")), [(8, Some(9))]);
+    assert_eq!(altered(new.replace("---\n\n- Saw", "- Saw")), [(10, None)]);
+    // What the text is about may change in other words, and spaces and the width of a table say nothing.
+    assert_eq!(
+        altered(new.replace("lent to Ann until May", "back from Ann since May")),
+        []
+    );
+    assert_eq!(
+        altered(
+            new.replace("|---|---|", "| :--- | ---- |")
+                .replace("| Rake |", "|  Rake  |")
+        ),
+        []
+    );
+}
