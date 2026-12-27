@@ -647,36 +647,36 @@ fn places(
             }
             let units = wording::units_of_block(block.text);
             let pool = Pool::of(units.iter());
-            let mut of_each = Vec::new();
+            let mut of_lines: Vec<(&[Unit], Pool, Vec<Pool>)> = Vec::new();
             for (n, _) in shared.into_iter().filter(|(_, n)| *n >= 2) {
                 let i = open[n].0;
                 if !given[i].is_there(&pool) {
                     continue;
                 }
-                if of_each.is_empty() {
-                    of_each = pools(units.iter());
+                if of_lines.is_empty() {
+                    of_lines = units
+                        .chunk_by(|a, b| a.line == b.line)
+                        .map(|line| (line, Pool::of(line.iter()), pools(line.iter())))
+                        .collect();
                 }
                 // One sentence or one short line has to have it: a whole table or a long paragraph has much by chance.
-                let line = |u: &Unit| {
-                    units
-                        .chunk_by(|a, b| a.line == b.line)
-                        .find(|l| l[0].line == u.line)
-                        .is_some_and(|l| given[i].is_said_in(l, &Pool::of(l.iter())))
-                };
-                let Some((score, unit)) = units
-                    .iter()
-                    .zip(&of_each)
-                    .filter(|(u, pool)| {
-                        given[i].is_said_in(std::slice::from_ref(*u), pool) || line(u)
-                    })
-                    .map(|(u, pool)| (wording::overlap(&given[i], u, pool), u))
-                    .max_by(|a, b| a.0.total_cmp(&b.0))
-                else {
+                let said = of_lines.iter().filter_map(|(line, pool, of_each)| {
+                    let whole = given[i].is_said_in(line, pool);
+                    line.iter()
+                        .zip(of_each)
+                        .filter(|(u, pool)| {
+                            whole || given[i].is_said_in(std::slice::from_ref(*u), pool)
+                        })
+                        .map(|(u, pool)| wording::overlap(&given[i], u, pool))
+                        .max_by(f64::total_cmp)
+                        .map(|score| (score, line[0].line))
+                });
+                let Some((score, line)) = said.max_by(|a, b| a.0.total_cmp(&b.0)) else {
                     continue;
                 };
                 if best.get(&i).map_or(true, |b| score > b.0) {
                     let first = text[..block.start].matches('\n').count();
-                    best.insert(i, (score, path.to_string(), first + unit.line));
+                    best.insert(i, (score, path.to_string(), first + line));
                 }
             }
         }
