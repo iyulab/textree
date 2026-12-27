@@ -31,7 +31,7 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   (`added`), the sentences of the folder that the plan takes away and nothing it writes takes up (`gone`, left out when there are
   none), the documents the text names that the plan neither writes to nor links (`unlinked`, left out when there are none), and
   the document and line each sentence goes to (`placed`: told by the words that few of the written lines have, and left open when
-  those shared may be there by chance), with the SHA-256 of the text. `apply_plan` with the `plan_id`
+  those shared may be there by chance; `already` when one sentence or line of the folder has it), with the SHA-256 of the text. `apply_plan` with the `plan_id`
   repeats `placed` and the hash. Words are compared, not meaning, and nothing is refused for it. Without `source` nothing changes. The
   same is `look::compare`, `compare` in the C interface, `DocumentTree.Compare` and `textree compare`.
 - `prepare` starts with a `note`: a line of the text that asks to clear, replace, delete or move a document is no request to the

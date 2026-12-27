@@ -189,6 +189,26 @@ fn what_is_there_already_is_not_missing_and_says_where() {
 }
 
 #[test]
+fn words_that_stand_apart_in_a_long_text_do_not_have_a_sentence() {
+    let table = "# 확인표\n\n| 영역 | 상태 |\n|---|---|\n| 게시 | 작업 브랜치 커밋이 없다. 미리 보는 화면은 사이트와 같아야 하고 초안은 결과에 나오지 않아야 하며 목록 파일과 그림도 함께 본다. |\n| 백업 | 3월 11일에 세 곳을 확인했고 다섯 번 돌려 여섯 번째에 멈췄다. |\n";
+    let s = Snapshot::read(&MemoryStore::new().with_file("확인표.md", table));
+    let ops = [add("일지.md", "# 일지\n\n지붕을 고쳤다.\n")];
+    for text in ["브랜치라는 말은 화면에 나오지 않는다.", "창고 비용 3 → 11"]
+    {
+        let c = held(&s, &ops, text);
+        assert_eq!(c.missing.len(), 1, "{text}: {:?}", c.placed);
+        assert_eq!(c.placed[0].path, None, "{text}");
+    }
+    // A row that says it does have it.
+    let c = held(
+        &s,
+        &ops,
+        "백업은 3월 11일에 세 곳을 확인했고 다섯 번 돌려 여섯 번째에 멈췄음",
+    );
+    assert!(c.placed[0].already, "{c:?}");
+}
+
+#[test]
 fn old_text_and_link_lists_are_not_added_text() {
     let s = garden();
     let text = format!(

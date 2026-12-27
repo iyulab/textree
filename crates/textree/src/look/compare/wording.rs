@@ -185,6 +185,18 @@ impl Unit {
         !gaps.firm && (gaps.open == 0 || gaps.found() >= 0.75)
     }
 
+    /// Whether these sentences, with this pool of their words, say this one again and do not only have its
+    /// words: few words, and numbers alone, are in a long text by chance.
+    pub fn is_said_in(&self, others: &[Unit], pool: &Pool) -> bool {
+        let size = |u: &Unit| u.words.iter().filter(|w| !w.light).count();
+        let own = size(self);
+        let most = if own < FEW { own + 2 } else { own * 3 };
+        let tells = |w: &Word| !w.light && w.kind != Kind::Number && pool.has(w);
+        others.iter().map(size).sum::<usize>() <= most
+            && self.words.iter().any(tells)
+            && self.is_there(pool)
+    }
+
     pub fn is_heading(&self) -> bool {
         self.heading
     }

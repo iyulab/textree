@@ -656,9 +656,19 @@ fn places(
                 if of_each.is_empty() {
                     of_each = pools(units.iter());
                 }
+                // One sentence or one short line has to have it: a whole table or a long paragraph has much by chance.
+                let line = |u: &Unit| {
+                    units
+                        .chunk_by(|a, b| a.line == b.line)
+                        .find(|l| l[0].line == u.line)
+                        .is_some_and(|l| given[i].is_said_in(l, &Pool::of(l.iter())))
+                };
                 let Some((score, unit)) = units
                     .iter()
                     .zip(&of_each)
+                    .filter(|(u, pool)| {
+                        given[i].is_said_in(std::slice::from_ref(*u), pool) || line(u)
+                    })
                     .map(|(u, pool)| (wording::overlap(&given[i], u, pool), u))
                     .max_by(|a, b| a.0.total_cmp(&b.0))
                 else {
