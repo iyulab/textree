@@ -17,6 +17,7 @@ use crate::path::{fold, nfc};
 use crate::resolve::{Index, Resolution};
 use crate::{ChangeSet, NodeKind, Snapshot};
 
+mod again;
 mod altered;
 mod light;
 mod wording;
@@ -87,6 +88,19 @@ pub struct Altered {
     pub becomes: Option<String>,
 }
 
+/// A sentence the plan writes into a document that has a line saying so, and keeps it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Again {
+    pub path: String,
+    /// Its line in the document once the plan is applied.
+    pub line: usize,
+    pub text: String,
+    /// The line that has it, once the plan is applied.
+    pub there: usize,
+    /// What that line says.
+    pub says: String,
+}
+
 /// A document that the text names, and that the plan neither writes to nor links from what it
 /// writes. The word alone counts: a document can have the name of a common word.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -111,6 +125,8 @@ pub struct LeftOut {
     #[serde(skip_serializing_if = "is_zero")]
     pub altered: usize,
     #[serde(skip_serializing_if = "is_zero")]
+    pub again: usize,
+    #[serde(skip_serializing_if = "is_zero")]
     pub unlinked: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub new_folders: usize,
@@ -132,6 +148,8 @@ pub struct Compared {
     pub gone: Vec<Gone>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub altered: Vec<Altered>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub again: Vec<Again>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unlinked: Vec<Unlinked>,
     /// Folders that are not there now and that the plan puts a document in.
@@ -161,6 +179,11 @@ const NOTE_GONE: &str =
 const NOTE_ALTERED: &str =
     " altered: lines of the folder that would change though the text says nothing of it, most often \
      by writing a section again. Write each as it was, sign for sign, unless the text is the reason.";
+
+/// What to do about what is said a second time.
+const NOTE_AGAIN: &str =
+    " again: the document has this already, in the line shown, and keeps it. Take the sentence out, or the \
+     half of it that is there, and write only what is new.";
 
 /// What to do about folders that a plan makes. The text may have named the path in a line that was
 /// taken for a request and is not in `source`, so this is told whatever the text says.
@@ -284,6 +307,7 @@ pub fn compare(
         })
         .collect();
     let unlinked = unlinked(snapshot, plan, source);
+    let again = again(plan, &written);
     let altered = altered(snapshot, plan, source);
     let mut gone = gone(snapshot, plan, &written.new, &of_each);
     gone.retain(|g| !altered.iter().any(|a| a.path == g.path && a.line == g.line));
@@ -293,6 +317,9 @@ pub fn compare(
     }
     if !altered.is_empty() {
         note += NOTE_ALTERED;
+    }
+    if !again.is_empty() {
+        note += NOTE_AGAIN;
     }
     if !unlinked.is_empty() {
         note += NOTE_LINKS;
@@ -308,6 +335,7 @@ pub fn compare(
             added,
             gone,
             altered,
+            again,
             unlinked,
             new_folders,
             placed,
@@ -315,6 +343,32 @@ pub fn compare(
         },
         max_tokens,
     ))
+}
+
+/// The new sentences that a line of the same document says already.
+fn again(plan: &ChangeSet, written: &Written) -> Vec<Again> {
+    let mut all = Vec::new();
+    for of_one in written.new.chunk_by(|a, b| a.path == b.path) {
+        let path = &of_one[0].path;
+        let Some(w) = plan.writes.iter().find(|w| w.path == *path) else {
+            continue;
+        };
+        let kept = written.kept.get(path);
+        let was_there = |line| kept.is_some_and(|k| k.contains(&line));
+        let rows = again::Rows::of(w.content.trim_start_matches('\u{feff}'), was_there);
+        for n in of_one {
+            if let Some((there, says)) = rows.saying(&n.unit) {
+                all.push(Again {
+                    path: path.clone(),
+                    line: n.line,
+                    text: clip(&n.unit.text, 160),
+                    there,
+                    says: clip(says, 160),
+                });
+            }
+        }
+    }
+    all
 }
 
 /// The folders the documents of a plan are to be in and that are not there, the uppermost one of each.
@@ -462,6 +516,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
         added: Vec::new(),
         gone: Vec::new(),
         altered: Vec::new(),
+        again: Vec::new(),
         unlinked: Vec::new(),
         new_folders: Vec::new(),
         placed: Vec::new(),
@@ -470,6 +525,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
             added: all.added.len(),
             gone: all.gone.len(),
             altered: all.altered.len(),
+            again: all.again.len(),
             unlinked: all.unlinked.len(),
             new_folders: all.new_folders.len(),
             placed: all.placed.len(),
@@ -481,6 +537,7 @@ fn fitted(mut all: Compared, max_tokens: usize) -> Compared {
         added: keep(&mut all.added, &mut room, 2),
         gone: keep(&mut all.gone, &mut room, 2),
         altered: keep(&mut all.altered, &mut room, 2),
+        again: keep(&mut all.again, &mut room, 2),
         unlinked: keep(&mut all.unlinked, &mut room, 2),
         new_folders: keep(&mut all.new_folders, &mut room, 2),
         placed: keep(&mut all.placed, &mut room, 1),
@@ -531,6 +588,8 @@ struct Written {
     before: HashSet<String>,
     /// For each changed document, the line each of its old lines has now.
     lines: HashMap<String, Vec<usize>>,
+    /// For each changed document, its lines that were there before.
+    kept: HashMap<String, HashSet<usize>>,
 }
 
 impl Written {
@@ -542,6 +601,7 @@ impl Written {
             before_of: HashMap::new(),
             before: HashSet::new(),
             lines: HashMap::new(),
+            kept: HashMap::new(),
         };
         let texts: Vec<(&str, &str, &str)> = plan
             .creates
@@ -608,6 +668,7 @@ impl Written {
             }
             out.before_of
                 .insert(path.to_string(), Pool::of(said.iter()));
+            out.kept.insert(path.to_string(), kept);
         }
         out.above = Pool::of(above.iter());
         out

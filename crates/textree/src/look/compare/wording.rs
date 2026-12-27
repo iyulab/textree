@@ -199,6 +199,19 @@ impl Unit {
             && self.is_there(pool)
     }
 
+    /// Whether a line, read with what it stands under, has this sentence. The line has to have two of the
+    /// words by itself, a name among them: a number that two lines share says little.
+    pub fn is_repeated_in(&self, line: &Pool, with_header: &Pool) -> bool {
+        let own: Vec<&Word> = self.words.iter().filter(|w| !w.light).collect();
+        let there: Vec<_> = own.iter().filter(|w| line.has(w)).collect();
+        own.len() >= FEW
+            && there.len() >= 2
+            && there.iter().any(|w| w.name)
+            && !self.heading
+            && !self.only_links
+            && self.is_there(with_header)
+    }
+
     pub fn is_heading(&self) -> bool {
         self.heading
     }

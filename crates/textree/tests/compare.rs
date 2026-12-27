@@ -460,3 +460,53 @@ fn a_folder_that_a_plan_makes_is_told_whatever_the_text_says() {
     let two = [add("숨김/가.md", "# 가\n"), add("숨김/나.md", "# 나\n")];
     assert_eq!(held(&s, &two, "가\n").new_folders, ["숨김"]);
 }
+
+#[test]
+fn what_a_document_says_already_is_told_when_it_is_written_into_it_again() {
+    let table = "# 용어\n\n| 용어 | 뜻 | 내부 대응 | 화면 라벨 |\n|---|---|---|---|\n| **초안** | 나란한 다른 안 — 리모트에서도 온다 | branch (`refs/x`) | **`Alternative`** · `Start one` |\n| **확정** | 공개해도 되는 상태 | commit | `Add version` |\n";
+    let s = Snapshot::read(
+        &MemoryStore::new()
+            .with_file("용어.md", table)
+            .with_file("가마.md", "# 가마\n\n- cone 6 에서 굽는다.\n"),
+    );
+    let source = "용어에 초안의 화면 라벨이 Alternative 라는 것을 다시 적어 둔다. 브랜치라는 말은 화면에 나오지 않는다.\n";
+    let c = held(
+        &s,
+        &[append(
+            "용어.md",
+            "\n초안의 영어 화면 라벨은 `Alternative`다. 브랜치라는 말은 화면에 나오지 않는다.\n",
+        )],
+        source,
+    );
+    let told: Vec<_> = c.again.iter().map(|a| (a.line, a.there)).collect();
+    assert_eq!(told, [(8, 5)], "{:?}", c.again);
+    assert!(c.again[0].text.starts_with("초안의") && c.again[0].says.contains("Start one"));
+    assert!(c.note.contains("again:"));
+    // Only the half that is new.
+    let c = held(
+        &s,
+        &[append(
+            "용어.md",
+            "\n브랜치라는 말은 화면에 나오지 않는다.\n",
+        )],
+        source,
+    );
+    assert_eq!(c.again, []);
+    assert!(!c.note.contains("again:"));
+    // Another row has the header too, and a number alone says little.
+    let c = held(
+        &s,
+        &[append(
+            "용어.md",
+            "\n확정의 화면 라벨은 `Alternative`가 아니다.\n",
+        )],
+        source,
+    );
+    assert!(c.again.iter().all(|a| a.there != 6), "{:?}", c.again);
+    let c = held(
+        &s,
+        &[append("가마.md", "- cone 6 에서 갈색이 됐다.\n")],
+        "cone 6 갈색\n",
+    );
+    assert_eq!(c.again, []);
+}

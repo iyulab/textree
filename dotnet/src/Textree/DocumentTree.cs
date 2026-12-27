@@ -70,7 +70,8 @@ public abstract class DocumentTree
     /// Holds a text against a plan that files it: <c>missing</c>, its sentences that the plan does not write and no document
     /// has; <c>added</c>, the sentences the plan writes that the text does not have; <c>gone</c>, those of the folder that
     /// nothing written takes up, when there are any; <c>altered</c>, lines of the folder that change in a word or a sign though the
-    /// text says nothing of it, when there are any; <c>unlinked</c>, the documents it names
+    /// text says nothing of it, when there are any; <c>again</c>, what is written into a document that
+    /// has a line saying so already, when there is any; <c>unlinked</c>, the documents it names
     /// that the plan neither writes to nor links, when there are any; <c>new_folders</c>, the folders it makes, when there are any; <c>placed</c>, where each sentence, or most of it, went, with
     /// its line once the plan is applied, and no document when that cannot be told. Words are compared, not meaning.
     /// </summary>

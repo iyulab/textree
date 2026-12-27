@@ -30,7 +30,8 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   `compared`: the sentences of the text that are missing from what is written (`missing`), the written ones that the text does not have
   (`added`), the sentences of the folder that the plan takes away and nothing it writes takes up (`gone`, left out when there are
   none), its lines that change in a word or a sign though the text says nothing of it, as happens when a section is written again
-  for one new line (`altered`, left out when there are none), the documents the text names that the plan neither writes to nor links (`unlinked`, left out when there are none), the folders
+  for one new line (`altered`, left out when there are none), the sentences written into a document that has a line saying the same
+  already, a row of a table with its header too (`again`, left out when there are none), the documents the text names that the plan neither writes to nor links (`unlinked`, left out when there are none), the folders
   that are not there yet and that the plan makes (`new_folders`, left out when there are none), and
   the document and line each sentence goes to (`placed`: told by the words that few of the written lines have, and left open when
   those shared may be there by chance; `already` when one sentence or line of the folder has it), with the SHA-256 of the text. `apply_plan` with the `plan_id`
