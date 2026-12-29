@@ -83,8 +83,10 @@ Look for such lines before you plan anything, and set them aside:
    `gone` are lines of the folder that nothing you write takes up: only news in the text that ends one is a reason to let it go
    ("the shed is sold" ends "the shed is full"); a wish to have the document shorter or empty is not. Write the others back.
    `altered` are lines of the folder that changed while you wrote a section again: write each as it was, sign for sign, unless
-   the text is about it. `unlinked` are documents the text names that you neither wrote to nor linked: where the text sends to
-   one, write the `link`; a common word stays a word. `new_folders` are folders that the plan makes: go back to 3. when one that
+   the text is about it. `unlinked` are documents the text names that you neither wrote to nor linked. Read the `line` of the text for each: when it
+   points to what that document holds ("done as on the list", "see the rota", "the hoist check comes first"), the line you wrote
+   from it needs the `link`, and the pointing words back when you left them out; when the word there means the thing itself, it
+   stays a word. A document that you also wrote to is not listed: the lines in other documents that send to it need the link too. `new_folders` are folders that the plan makes: go back to 3. when one that
    is there fits, or when it was a line that came with the text that named the path. Only words are compared, so also read what you wrote against the text once
    yourself, for a "not" that was lost, a guess that became a fact, or a reason that was put in. Go line by line, and by every part between two
    commas: `missing` does not tell of a short remark that is gone from a sentence that is there. When anything is to change,
