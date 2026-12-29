@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::super::words::is_paired;
-use super::light::{is_light_english, is_light_korean, one_syllable};
+use super::light::{is_light_english, is_light_korean, is_particle, one_syllable};
 use crate::path::nfc;
 
 /// What a word is.
@@ -757,10 +757,16 @@ fn korean_number(word: &str) -> Option<u32> {
         ("나흘", 4),
         ("보름", 15),
     ];
-    WORDS
+    let find = |word: &str| WORDS.iter().find(|(w, _)| word.starts_with(w));
+    // 열두, 스물다섯
+    let tens = [("열", 10), ("스물", 20), ("서른", 30)];
+    if let Some((rest, n)) = tens
         .iter()
-        .find(|(w, _)| word.starts_with(w))
-        .map(|(_, n)| *n)
+        .find_map(|(w, n)| Some((word.strip_prefix(w)?, *n)))
+    {
+        return Some(n + find(rest).filter(|(_, n)| *n < 10).map_or(0, |(_, n)| *n));
+    }
+    find(word).map(|(_, n)| *n)
 }
 
 /// A sentence without spaces and marks.
@@ -946,7 +952,9 @@ fn sentences(line: &str) -> Vec<&str> {
             _ => false,
         };
         // `3. ` counts and does not end anything.
-        let counts = c == '.' && line[from..i].trim().chars().all(|c| c.is_ascii_digit());
+        let counts = c == '.'
+            && (line[from..i].trim().chars().all(|c| c.is_ascii_digit())
+                || is_short_for_a_word(&line[from..i], &line[i + 1..]));
         if ends && !counts {
             let end = i + c.len_utf8();
             out.push(line[from..end].trim());
@@ -956,6 +964,20 @@ fn sentences(line: &str) -> Vec<&str> {
     out.push(line[from..].trim());
     out.retain(|s| !s.is_empty());
     out
+}
+
+/// `no. 6`, `p. 12`: a stop that makes a word short where a number follows ends nothing.
+fn is_short_for_a_word(before: &str, after: &str) -> bool {
+    const SHORT: [&str; 14] = [
+        "no", "nos", "nr", "p", "pp", "vol", "ch", "fig", "art", "sec", "ca", "approx", "ver",
+        "ext",
+    ];
+    let last = before
+        .rsplit(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or_default();
+    after.trim_start().starts_with(|c: char| c.is_ascii_digit())
+        && SHORT.iter().any(|s| s.eq_ignore_ascii_case(last))
 }
 
 fn only_links(sentence: &str) -> bool {
@@ -1059,6 +1081,131 @@ fn in_myriads(chars: &[char], start: usize) -> Option<(u64, usize)> {
         end = Some((sum, i));
         i += usize::from(chars.get(i) == Some(&' '));
     }
+    // 2만 오천 원
+    if let Some((more, at)) = end.and_then(|_| in_korean_words(chars, i, below)) {
+        end = Some((sum + more, at));
+    }
+    end
+}
+
+/// What is counted in Korean, as it follows a number written in words.
+const COUNTED: [&str; 38] = [
+    "원",
+    "명",
+    "개월",
+    "개",
+    "분",
+    "시간",
+    "일",
+    "월",
+    "년",
+    "번",
+    "권",
+    "장",
+    "마리",
+    "킬로",
+    "그램",
+    "미터",
+    "센티",
+    "리터",
+    "퍼센트",
+    "프로",
+    "도",
+    "살",
+    "대",
+    "곳",
+    "회",
+    "층",
+    "주",
+    "판",
+    "병",
+    "상자",
+    "묶음",
+    "줄",
+    "칸",
+    "건",
+    "쪽",
+    "페이지",
+    "평",
+    "박",
+];
+
+/// Whether something counted stands here, by itself or after a space. One syllable that is a number, as
+/// 천 and 만 are, is easily another word: 천장, 만일.
+fn counts_something(rest: &[char], single: bool) -> bool {
+    let joined = rest.first().is_some_and(|c| is_paired(*c));
+    let rest = match rest {
+        [' ', rest @ ..] => rest,
+        rest => rest,
+    };
+    let word: String = rest.iter().take_while(|c| is_paired(**c)).collect();
+    if word.is_empty() {
+        return !single && rest.first().is_some_and(char::is_ascii_alphabetic);
+    }
+    let ends = |tail: &str| {
+        tail.is_empty()
+            || is_particle(tail)
+            || ["이상", "이하", "정도", "전", "뒤", "후"].contains(&tail)
+    };
+    COUNTED.iter().any(|unit| {
+        let money_or_people = matches!(*unit, "원" | "명");
+        word.strip_prefix(unit).is_some_and(|tail| {
+            if single {
+                money_or_people && ends(tail)
+                    || !joined && matches!(*unit, "개" | "권" | "마리") && ends(tail)
+            } else {
+                money_or_people || ends(tail)
+            }
+        })
+    })
+}
+
+/// The number that starts here in Korean words, below a bound, and where it ends: 천오백 원, 만 이천 원.
+fn in_korean_words(chars: &[char], start: usize, bound: u64) -> Option<(u64, usize)> {
+    let (mut sum, mut section, mut digit) = (0, 0, None);
+    let (mut great, mut small) = (u64::MAX, u64::MAX);
+    let mut end = None;
+    let mut i = start;
+    while let Some(c) = chars.get(i) {
+        let unit = match c {
+            '십' => 10,
+            '백' => 100,
+            '천' => 1_000,
+            '만' => 10_000,
+            ' ' if i > start && digit.is_none() => {
+                i += 1;
+                continue;
+            }
+            _ => {
+                let Some(n) = "일이삼사오육칠팔구".chars().position(|d| d == *c) else {
+                    break;
+                };
+                if digit.replace(n as u64 + 1).is_some() {
+                    break;
+                }
+                0
+            }
+        };
+        i += 1;
+        match unit {
+            0 => {}
+            10_000 if great > unit => {
+                section += digit.take().unwrap_or(0);
+                sum += section.max(1) * unit;
+                (section, great, small) = (0, unit, u64::MAX);
+            }
+            10..=1_000 if small > unit => {
+                section += digit.take().unwrap_or(1) * unit;
+                small = unit;
+            }
+            _ => break,
+        }
+        let all = sum + section + digit.unwrap_or(0);
+        let told = sum + section > 0;
+        if told && all < bound && counts_something(&chars[i..], i - start == 1) {
+            end = Some((all, i));
+        }
+    }
     end
 }
 
@@ -1078,6 +1225,8 @@ fn words_of(sentence: &str) -> Words {
     // Whether a capital here only says that a sentence starts.
     let mut opening = true;
     let mut part = 0;
+    // Where a number written in words ends.
+    let mut counted = 0;
     while i < chars.len() {
         let c = chars[i];
         if !c.is_alphanumeric() {
@@ -1154,12 +1303,17 @@ fn words_of(sentence: &str) -> Words {
             i += 1;
         }
         let raw: String = chars[start..i].iter().collect();
-        if let Some((sum, end)) = (kind == Kind::Number)
-            .then(|| in_myriads(&chars, start))
-            .flatten()
-        {
+        let sum = match kind {
+            Kind::Number => in_myriads(&chars, start),
+            Kind::Paired if start == 0 || !chars[start - 1].is_alphanumeric() => {
+                in_korean_words(&chars, start, u64::MAX)
+            }
+            _ => None,
+        };
+        if let Some((sum, end)) = sum {
             i = end;
-            let mut w = word(kind, sum.to_string(), false);
+            counted = end;
+            let mut w = word(Kind::Number, sum.to_string(), false);
             w.raw = chars[start..i].iter().collect();
             w.part = part;
             out.push(w);
@@ -1171,7 +1325,8 @@ fn words_of(sentence: &str) -> Words {
         let mut w = word(kind, raw, opening && !mixed);
         w.part = part;
         // 6개월, 95분인데: what is counted, joined to its number.
-        if kind == Kind::Paired && start > 0 && chars[start - 1].is_ascii_digit() && !w.name {
+        let joined = start > 0 && (chars[start - 1].is_ascii_digit() || start == counted);
+        if kind == Kind::Paired && joined && !w.name {
             w.light = w.kind != Kind::Number;
         }
         if linked {

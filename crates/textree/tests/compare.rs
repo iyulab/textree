@@ -545,3 +545,50 @@ fn what_a_document_says_already_is_told_when_it_is_written_into_it_again() {
     );
     assert_eq!(c.again, []);
 }
+
+#[test]
+fn a_stop_that_makes_a_word_short_ends_no_sentence() {
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "\nNobody flew no. 6 before somebody else had flown it (see p. 12).\n",
+        )],
+        "Ana never flew no. 6 before somebody else has flown it, p. 12\n",
+    );
+    assert_eq!(c.placed.len(), 1, "{:?}", c.placed);
+    assert_eq!(c.placed[0].path.as_deref(), Some("텃밭/물주기.md"));
+}
+
+#[test]
+fn a_number_in_korean_words_is_that_number() {
+    let said = "입장료는 오백 원, 어른은 삼천 원, 단체는 천오백원, 대관료는 만 이천 원, 보증금 2만 오천 원, 스물다섯 명까지\n";
+    let written = "입장료는 500원, 어른은 3,000원, 단체는 1,500원, 대관료는 12,000원, 보증금 25,000원, 25명까지\n";
+    let of = |text: &str, source: &str| {
+        let c = held(
+            &garden(),
+            &[append("텃밭/물주기.md", &format!("\n{text}"))],
+            source,
+        );
+        (c.missing, c.added)
+    };
+    assert_eq!(of(written, said), (vec![], vec![]));
+    assert_eq!(of(said, written), (vec![], vec![]));
+    let (missing, added) = of("입장료는 600원.\n", "입장료는 오백 원\n");
+    assert_eq!((missing.len(), added.len()), (1, 1));
+    assert_eq!(missing[0].only, ["오백"]);
+    // Words that start like a number are not one.
+    let words = "천장 도색과 만일의 대비, 천천히 일정대로, 이천 시장\n";
+    let (missing, _) = of(words, words);
+    assert_eq!(missing, []);
+    let c = held(
+        &garden(),
+        &[append("텃밭/물주기.md", "\n호스 걸이.\n")],
+        words,
+    );
+    assert!(
+        only(&c).iter().any(|w| w.starts_with("천장")),
+        "{:?}",
+        only(&c)
+    );
+}

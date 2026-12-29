@@ -81,6 +81,10 @@ pub(super) fn is_light_korean(word: &str) -> bool {
         || word.chars().all(|c| matches!(c as u32, 0x3130..=0x318F))
 }
 
+pub(super) fn is_particle(word: &str) -> bool {
+    PARTICLE_SET.contains(word)
+}
+
 /// A Korean word of one syllable, or that with a particle: `흙`, `흙이`, `흙에서`.
 pub(super) fn one_syllable(word: &str) -> bool {
     let mut chars = word.chars();
