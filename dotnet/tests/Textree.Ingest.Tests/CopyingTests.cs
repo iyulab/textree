@@ -30,6 +30,9 @@ public sealed class CopyingTests
     // A line that begins with the name does not say it twice.
     [InlineData("small delta goes up to 27.50", "Small delta price", "Small delta goes up to 27.50")]
     [InlineData("put a longer tail on no. 6", "Delta no. 6", "Delta no. 6: Put a longer tail on no. 6")]
+    // "Thickness" is what the line says of something else than the cover.
+    [InlineData("the black was too thick i think?", "Almanac cover thickness", "Almanac cover: The black was too thick I think?")]
+    [InlineData("6 pulls to the left", "Delta no. 6", "Delta no. 6: 6 pulls to the left")]
     public void A_line_is_the_words_of_the_note(string note, string about, string expected) => Assert.Equal(expected, Copying.Line(Cut(note), about));
 
     [Theory]

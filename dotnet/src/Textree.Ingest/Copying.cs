@@ -116,8 +116,13 @@ internal static partial class Copying
         {
             return "";
         }
-        var named = Starts(about).ToHashSet(StringComparer.Ordinal);
         var there = Starts(text);
+        // "Cover thickness" in front of "the black was too thick" makes one thing's trouble the other's: the last word is only what the line says.
+        while (about.LastIndexOf(' ') is > 0 and var cut && Regex.IsMatch(about, "(?:ness|ment|tion|ity)$", RegexOptions.IgnoreCase) && Starts(about[cut..]) is [var made] && there.Contains(made) && !Regex.IsMatch(text, $@"\b{Regex.Escape(about[(cut + 1)..])}\b", RegexOptions.IgnoreCase))
+        {
+            about = about[..cut].TrimEnd();
+        }
+        var named = Starts(about).ToHashSet(StringComparer.Ordinal);
         var has = named.Count(there.Contains);
         // A line that begins with the name, or that was put with others and has nothing of theirs, goes without it.
         if (named.Count == 0 || has == named.Count || (has * 2 >= named.Count && there.Take(3).Any(named.Contains)) || (shared && has == 0))

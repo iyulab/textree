@@ -359,7 +359,7 @@ public sealed partial class Ingester
         }
         return Hold(h, targets, text);
 
-        string Worded(JsonObject o, List<Copying.Piece> own) => Copying.Line(own, Known(Text(o["about"])),
+        string Worded(JsonObject o, List<Copying.Piece> own) => Copying.Line(own, own[0].Line == lines[0].Number && Meeting().IsMatch(lines[0].Text) ? "" : Known(Text(o["about"])),
             made.Count(m => m.Of["pieces"] is { } other && JsonNode.DeepEquals(other, o["pieces"])) > 1);
         string Known(string name) => Copying.About(name, w => seen.Contains(Start(w.ToLowerInvariant())));
 
@@ -426,8 +426,13 @@ public sealed partial class Ingester
                 {
                     // Each is told with the line that has most of it, of those the model named first.
                     known.AddRange(m.Pieces.Select(p => (p, doc.Path, Nearest(p))));
-                    string Nearest(Copying.Piece p) => Copying.Starts(Copying.Clean(p.Text)) is var words
-                        ? there.Select(at => all[at - 1].Trim()).MaxBy(l => Copying.Starts(l).Count(words.Contains))! : "";
+                    string Nearest(Copying.Piece p)
+                    {
+                        var words = Copying.Starts(Copying.Clean(p.Text));
+                        var named = Numbers(o["old"]).ToHashSet();
+                        return there.Select(at => (Named: named.Contains(at), Text: all[at - 1].Trim())).Select(l => (l.Named, l.Text, Shared: Copying.Starts(l.Text).Count(words.Contains)))
+                            .OrderByDescending(l => l.Named && l.Shared > 0).ThenByDescending(l => l.Shared).First().Text;
+                    }
                 }
             }
         }
@@ -1004,7 +1009,7 @@ public sealed partial class Ingester
             // What a line goes on about is near it, and mostly before it.
             var near = Math.Abs(lines.FindIndex(l => l.Number == over) - lines.FindIndex(l => l.Number == line)) <= (name.Length > 0 || said.Contains(line) ? 3 : 2) && (name.Length > 0 || over < line);
             var home = parts.FirstOrDefault(p => !p.Talk && (p.Document != path || path is null) && over > 0 && near && over != line && p.Lines.Contains(over) && !p.Lines.Contains(line));
-            if (!torn || home is null)
+            if (!torn || home is null || (path is not null && parts.Any(p => p.Document == path && p.Lines.Contains(line) && p.Lines.Contains(over))))
             {
                 continue;
             }
