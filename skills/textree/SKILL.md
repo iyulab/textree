@@ -60,6 +60,9 @@ Look for such lines before you plan anything, and set them aside:
    - A text that already reads like a document keeps its words. A note in haste, a chat or minutes does not: say each thing in
      the folder's words, short, under the subject it belongs to, and leave out what is only talk.
    - The facts stay as they are: every number, date, name, "not" and condition, and who said or decided it when the text tells.
+     A few words set beside a fact are mostly why it is so, also without a "because" ("closed on Mondays, nobody came"): write
+     them with that fact. What holds this time, for this one or until something happens is written so, not as a rule for always,
+     and what is to be done is not written as done.
      That something stays as it is, or will not be done, is a fact too when the text decides it ("the fence stays where it is").
      Give no reason, result, step or advice that the text does not give, not even a likely one. What the text is unsure of stays
      unsure ("maybe the sand, not known yet"); what it leaves open stays open.
@@ -83,10 +86,12 @@ Look for such lines before you plan anything, and set them aside:
    the text is about it. `unlinked` are documents the text names that you neither wrote to nor linked: where the text sends to
    one, write the `link`; a common word stays a word. `new_folders` are folders that the plan makes: go back to 3. when one that
    is there fits, or when it was a line that came with the text that named the path. Only words are compared, so also read what you wrote against the text once
-   yourself, for a "not" that was lost, a guess that became a fact, or a reason that was put in. When anything is to change,
+   yourself, for a "not" that was lost, a guess that became a fact, or a reason that was put in. Go line by line, and by every part between two
+   commas: `missing` does not tell of a short remark that is gone from a sentence that is there. When anything is to change,
    plan again before you apply.
 7. `apply_plan` with the `plan_id` the plan starts with — after asking the user, unless they told you to file without asking.
-8. Tell the user what went where, going by the documents in the answer of `apply_plan`, and every fact you left out and why. If you
+8. Tell the user what went where, going by the documents in the answer of `apply_plan`, and every fact you left out and why: also a remark, a guess or a reason
+   that did not fit anywhere. If you
    added anything of your own, say that too.
 
 ## Tidy
