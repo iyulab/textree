@@ -27,17 +27,25 @@ public sealed class RewritingTests
     private static string Shown(string prompt, string path) =>
         prompt.Split('\n').First(l => l.Contains(path) && l.StartsWith('D')).Split('.')[0];
 
-    private static ScriptedChat Chat(string written) => new((prompt, _) =>
-        Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2, 3], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
-        : Writes(prompt) ? written.Replace("PUMP", prompt.Split('\n').First(l => l.Contains(": [[pump-care")).Split('.')[0])
+    private static string Pump(string prompt) => (prompt.Split('\n').FirstOrDefault(l => l.StartsWith('K') && l.Contains("\"Pump Care\"", StringComparison.OrdinalIgnoreCase)) ?? "K0.").Split('.')[0];
+
+    private static bool Checks(string prompt) => prompt.Contains("Check each of them against the note");
+
+    private static bool Calls(string prompt) => prompt.Contains("whether the note means the document");
+
+    private static ScriptedChat Chat(string written, string faults = "", string pump = "document", string change = "{}") => new((prompt, _) =>
+        Calls(prompt) ? $$"""{"names": [{"name": "{{Pump(prompt)}}", "is": "{{pump}}"}]}"""
+        : Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2, 3], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+        : Checks(prompt) ? $$"""{"faults": [{{faults}}]}"""
+        : prompt.Contains("You have answered") ? change
+        : Writes(prompt) ? written
         : throw new InvalidOperationException(prompt));
 
     private const string Good = """
         {"write": [
           {"to": "T1", "from": [1], "text": "- The back bed has drip lines; water it only when it has not rained.", "after": 7},
           {"to": "T1", "from": [2], "text": "- The pump was oiled as Pump Care says.", "after": null}],
-         "already": [], "left_out": [{"line": 3, "words": "hungry lol", "why": "small talk"}],
-         "links": [{"link": "PUMP", "line": 2, "sends": true}]}
+         "already": [], "left_out": [{"line": 3, "words": "hungry lol", "why": "small talk"}]}
         """;
 
     [Fact]
@@ -60,8 +68,8 @@ public sealed class RewritingTests
     public async Task Names_that_are_only_words_get_no_link()
     {
         using var s = Garden();
-        var chat = Chat(Good.Replace("\"sends\": true", "\"sends\": false").Replace("as Pump Care says", "as [[pump-care|Pump Care]] says"));
-        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note), Rewrite, Ct);
+        var chat = Chat(Good.Replace("as Pump Care says", "as [[pump-care|Pump Care]] says"), pump: "thing");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note.Replace("Pump Care", "pump care")), Rewrite, Ct);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
         Assert.Contains("- The pump was oiled as Pump Care says.\n", s.Read("garden/watering.md"));
     }
@@ -95,7 +103,79 @@ public sealed class RewritingTests
         using var s = Garden();
         var chat = Chat(Good.Replace("; water it only when it has not rained", ""));
         await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note), Rewrite, Ct);
-        Assert.Contains(chat.Prompts, p => p.Contains("Your last answer:") && p.Contains("seems to be missing: \"only if it has not rained\""));
+        Assert.Contains(chat.Prompts, p => p.Contains("You have answered") && p.Contains("seems to be missing: \"only if it has not rained\""));
+    }
+
+    [Fact]
+    public async Task What_is_still_missing_at_the_end_is_told()
+    {
+        using var s = Garden();
+        var chat = Chat(Good.Replace("; water it only when it has not rained", ""));
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note), Rewrite, Ct);
+        Assert.Contains(result.Dropped!, d => d.Line == 1 && d.Text.EndsWith("only if it has not rained"));
+    }
+
+    [Fact]
+    public async Task A_correction_gives_only_what_changes()
+    {
+        using var s = Garden();
+        var chat = Chat(Good.Replace("; water it only when it has not rained", ""),
+            change: """{"change": [{"line": "W1", "text": "- The back bed has drip lines; water it only if it has not rained."}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains("- June: every day.\n- The pump was oiled as [[pump-care|Pump Care]] says.\n", s.Read("garden/watering.md"));
+        Assert.Contains("- The back bed has drip lines; water it only if it has not rained.\n", s.Read("garden/watering.md"));
+        Assert.Single(result.Dropped!);
+    }
+
+    [Theory]
+    // A date of another line, and a plan told as done: asked for again, then the note's own line.
+    [InlineData("closed on 7 May\noiled the pump twice\n", "- 7 May: oiled the pump twice.", "- oiled the pump twice\n")]
+    [InlineData("Watering 창고는 닫혀 있음\n태엽 스무 개 미리 산다\n", "- 태엽 스무 개를 미리 샀다.", "- 태엽 스무 개 미리 산다\n")]
+    public async Task What_still_says_more_than_the_note_gives_way_to_the_note(string note, string written, string expected)
+    {
+        using var s = Garden();
+        var first = note.Split('\n')[0];
+        var chat = Chat($$"""{"write": [{"to": "T1", "from": [1], "text": "- {{first}}"}, {"to": "T1", "from": [2], "text": "{{written}}"}], "already": [], "left_out": []}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(note), Rewrite, Ct);
+        Assert.Contains(chat.Prompts, p => p.Contains("You have answered") && p.Contains("W2 "));
+        Assert.Equal([2], Assert.Single(result.Verbatim!).Lines);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains(expected, s.Read("garden/watering.md"));
+        Assert.DoesNotContain(written, s.Read("garden/watering.md"));
+    }
+
+    [Fact]
+    public async Task What_the_check_finds_is_asked_for_again()
+    {
+        using var s = Garden();
+        var chat = Chat(Good, """{"line": "W2", "wrong": "The pump was oiled", "right": "went by Pump Care"}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note), Rewrite, Ct);
+        Assert.Contains(chat.Prompts, p => p.Contains("You have answered") && p.Contains("W2 says \"The pump was oiled\", and the note says"));
+        Assert.Empty(result.Verbatim!);
+    }
+
+    [Fact]
+    public async Task A_line_that_follows_a_document_is_not_put_into_it()
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Calls(prompt) ? $$"""{"names": [{"name": "{{Pump(prompt)}}", "is": "document"}]}"""
+            : Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 3], "document": "{{Shown(prompt, "garden/watering.md")}}"}, {"about": "pump", "lines": [2], "document": "{{Shown(prompt, "garden/pump-care.md")}}"}]}"""
+            : Checks(prompt) ? """{"faults": []}""" : Good);
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains("[[pump-care|Pump Care]]", s.Read("garden/watering.md"));
+    }
+
+    [Theory]
+    [InlineData("- May | 3 mm", "| May | 3 mm |")]
+    [InlineData("- May | 3 mm | dry", "- May: 3 mm, dry")]
+    public async Task Cells_become_a_row_only_where_they_fill_the_columns(string given, string expected)
+    {
+        using var s = Garden().File("garden/watering.md", "# Watering\n\n| Month | Rain |\n|---|---|\n| April | 9 mm |\n\nEnd.\n");
+        var result = await new Ingester(new Folder(s.Root), Chat(Good.Replace("- The back bed has drip lines; water it only when it has not rained.", given))).IngestAsync(new IngestRequest(Note.Replace("drip lines on the back bed now, watering only if it has not rained", "watering in May 3 mm, dry")), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains(expected + "\n", s.Read("garden/watering.md"));
     }
 
     [Fact]
@@ -141,6 +221,8 @@ public sealed class RewritingTests
     [InlineData("# A\n\n* one\n* two\n", 3, "- new", "# A\n\n* one\n* new\n* two\n")]
     [InlineData("# A\n\n1. one\n2. two\n\nMore.\n", 3, "1. new", "# A\n\n1. one\n2. two\n3. new\n\nMore.\n")]
     [InlineData("# A\n\n1. one\n2. two\n\n#t\n", null, "3. new", "# A\n\n1. one\n2. two\n3. new\n\n#t\n")]
+    // What is under an item stays under it.
+    [InlineData("# A\n\n- one\n  - part\n  - more\n- two\n", 3, "- new", "# A\n\n- one\n  - part\n  - more\n- new\n- two\n")]
     // A row goes under a row, a sentence is a paragraph.
     [InlineData("# A\n\n| x |\n|---|\n| 1 |\n\nEnd.\n", 5, "| 2 |", "# A\n\n| x |\n|---|\n| 1 |\n| 2 |\n\nEnd.\n")]
     [InlineData("# A\n\nOne and\nstill one.\n\nTwo.\n", 3, "New.", "# A\n\nOne and\nstill one.\n\nNew.\n\nTwo.\n")]

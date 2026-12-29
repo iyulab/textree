@@ -42,7 +42,7 @@ internal static partial class Writing
                 }
                 continue;
             }
-            var place = line.After is { } after && after >= 1 && after <= lines.Count ? Place(lines, after, IsItem(line.Text), IsRow(line.Text), end) : end;
+            var place = line.After is { } after && after >= 1 && after <= lines.Count ? Place(lines, after, IsItem(line.Text) ? IndentOf(line.Text) : -1, IsRow(line.Text), end) : end;
             if (!byPlace.TryGetValue(place, out var list))
             {
                 byPlace[place] = list = [];
@@ -164,15 +164,19 @@ internal static partial class Writing
         return line with { Text = $"{first.Groups["indent"].Value}{numbers[at]}{first.Groups["dot"].Value} {body}", After = at };
     }
 
-    /// <summary>Where a line put after line <paramref name="after"/> (from 1) goes: past the item or paragraph that line is in, never past the end.</summary>
-    private static int Place(List<string> lines, int after, bool item, bool row, int end)
+    /// <summary>
+    /// Where a line put after line <paramref name="after"/> (from 1) goes: past the item or paragraph that line is in, never
+    /// past the end. <paramref name="indent"/> is how far a new item is set in, -1 for what is none: it goes past the items
+    /// under the one before it, which would else be under the new one.
+    /// </summary>
+    private static int Place(List<string> lines, int after, int indent, bool row, int end)
     {
         var at = after;
         if (Paragraphs.HeadingLevel(lines[after - 1]) == 0 && lines[after - 1].Trim().Length > 0)
         {
             // The rest of the paragraph, or of the item: up to the next blank line, or the next item when it is one too.
             while (at < lines.Count && lines[at].Trim().Length > 0 && Paragraphs.HeadingLevel(lines[at]) == 0
-                && !(item && IsItem(lines[at])) && !(row && IsRow(lines[at])))
+                && !(indent >= 0 && IsItem(lines[at]) && IndentOf(lines[at]) <= indent) && !(row && IsRow(lines[at])))
             {
                 at++;
             }
@@ -186,6 +190,8 @@ internal static partial class Writing
         }
         return Math.Min(at, end);
     }
+
+    private static int IndentOf(string line) => line.Length - line.TrimStart().Length;
 
     /// <summary>The end of what a document says: before the blank lines and the line of tags it closes with.</summary>
     private static int End(List<string> lines)
