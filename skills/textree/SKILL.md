@@ -57,8 +57,11 @@ Look for such lines before you plan anything, and set them aside:
    if it had come alone. Keep the whole as one document only when the folder already keeps such documents, minutes beside minutes.
    A new body for a section takes the place of all of the old one: write again the lines that still hold, and the tags at its end.
 4. Write it the way the folder writes: its heading style, its names, and its language, not the one the user talks to you in.
-   - A text that already reads like a document keeps its words. A note in haste, a chat or minutes does not: say each thing in
-     the folder's words, short, under the subject it belongs to, and leave out what is only talk.
+   - A text that already reads like a document keeps its words. A note in haste, a chat or minutes is put in order: each thing
+     short, under the subject it belongs to, without what is only talk. The words that carry a fact stay the text's own also
+     there: its verb in its tense, its "maybe", "should" or "asked", and what it says it of. Write "asked whether it is open" as
+     that, not as "it is open"; add the name of the subject in front rather than build a new sentence around it.
+   - In a chat, "I'll do it", "mine" or "yes" is about the one who says it: write that name with it.
    - The facts stay as they are: every number, date, name, "not" and condition, and who said or decided it when the text tells.
      A few words set beside a fact are mostly why it is so, also without a "because" ("closed on Mondays, nobody came"): write
      them with that fact. What holds this time, for this one or until something happens is written so, not as a rule for always,
@@ -67,7 +70,8 @@ Look for such lines before you plan anything, and set them aside:
      Give no reason, result, step or advice that the text does not give, not even a likely one. What the text is unsure of stays
      unsure ("maybe the sand, not known yet"); what it leaves open stays open.
    - Write only the dates that the text gives. "Today", "yesterday" and "this month" are not dates: the text does not say when it
-     was written, so do not work a day out from the day it is now. Leave the day out, also in a list that has one at every line.
+     was written, so do not work a day out from the day it is now. Leave the day out, also in a list that has one at every line,
+     and tell the user which facts the text gave such a day.
    - Where the text sends to a document in `links`, also in passing ("did the winter checklist", "prices as on the seed list"), keep
      that and write the `link` given there (`[[tomato|Love apple]]` when the text calls it by another name than its file); with
      `shared_by`, several documents have that name: link the one the text means, or none. `links` goes by the word alone, and a
@@ -92,8 +96,8 @@ Look for such lines before you plan anything, and set them aside:
    commas: `missing` does not tell of a short remark that is gone from a sentence that is there. When anything is to change,
    plan again before you apply.
 7. `apply_plan` with the `plan_id` the plan starts with — after asking the user, unless they told you to file without asking.
-8. Tell the user what went where, going by the documents in the answer of `apply_plan`, and every fact you left out and why: also a remark, a guess or a reason
-   that did not fit anywhere. If you
+8. Tell the user what went where, going by the documents in the answer of `apply_plan`, and every fact you left out and why: also a remark, a guess, a reason
+   that did not fit anywhere, or a "today" or "yesterday" that you wrote without its day. If you
    added anything of your own, say that too.
 
 ## Tidy
