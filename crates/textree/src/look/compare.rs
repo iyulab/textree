@@ -18,6 +18,7 @@ use crate::resolve::{Index, Resolution};
 use crate::{ChangeSet, NodeKind, Snapshot};
 
 mod again;
+mod alike;
 mod altered;
 mod clauses;
 mod light;
@@ -180,6 +181,9 @@ const FEW: usize = 2;
 /// differ.
 const SHARED: usize = 2;
 
+/// How many words more may be new on one side than are gone from the other where a sentence is said in other words.
+const ABOUT_AS_MANY: usize = 3;
+
 const NOTE: &str =
     "Words are compared, not meaning: a claim changed in the same words is not seen here.";
 /// What to do about sentences that are there without a part of them.
@@ -269,8 +273,13 @@ pub fn compare(
             let own = given[i].own_words(&new);
             let reworded = !gaps.is_firm()
                 && written.new.iter().zip(&of_each).any(|(n, pool)| {
-                    given[i].shared_with(pool).1 >= SHARED
-                        && own <= n.unit.own_words(&from_source) + SHARED
+                    let theirs = n.unit.own_words(&from_source);
+                    match given[i].shared_with(pool).1 {
+                        0 => false,
+                        // One word may be there by chance: more has to be new there than is gone here.
+                        1 => own + 2 <= theirs,
+                        _ => own <= theirs + ABOUT_AS_MANY,
+                    }
                 });
             if !reworded || lost_part.contains_key(&i) {
                 missing.push((i, gaps.words));
@@ -897,7 +906,10 @@ impl Written {
                 // One Korean word beside the rest is mostly how it is said: `맡겨 둠, 급함`.
                 let least = if unit.is_korean() { 2 } else { 1 };
                 let marked = free.get(&clause.why).copied().unwrap_or(0) > 0;
+                let trimmed = unit.trimmed(&clause, &own);
                 let skip = match clause.why {
+                    // 쪼갤 때, where the place has other words: 쪼개는 칼.
+                    _ if unit.is_korean() && trimmed.to - trimmed.from <= 1 && other > 0 => true,
                     Why::Beside => all < least || !sure || other >= 2,
                     Why::Aside => all == 0 || !sure || marked,
                     _ if !sure && all > 0 => false,
@@ -909,7 +921,7 @@ impl Written {
                     }
                     continue;
                 }
-                let clause = unit.trimmed(&clause, &own);
+                let clause = trimmed;
                 // All that is not there is the word that marks it, as 한해 or 까지.
                 if unit.is_only_a_mark(&clause) {
                     continue;

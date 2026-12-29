@@ -5,6 +5,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::super::words::is_paired;
+use super::alike;
 use super::clauses::{clauses, Clause};
 use super::light::{is_light_english, is_light_korean, is_particle, one_syllable};
 use crate::path::nfc;
@@ -71,6 +72,8 @@ pub(super) struct Pool {
     hours: HashSet<u32>,
     /// Hours of twelve that are not said to be in the morning: 열 시 is 10 or 22.
     either: HashSet<u32>,
+    /// The groups of words that say the same which it has a word of, in Korean and in English.
+    alike: [HashSet<usize>; 2],
 }
 
 /// What of a sentence was not found.
@@ -181,9 +184,15 @@ impl Unit {
                 Kind::Number => !w.form.parse().is_ok_and(|n: u32| {
                     (24..1_000).contains(&n) && n % 100 != 0 && !(n < 70 && n % 10 == 0)
                 }),
-                Kind::Letters => number_word(&w.form).is_some(),
+                Kind::Letters => {
+                    number_word(&w.form).is_some()
+                        || !w.name && !alike::of_english(&w.form).is_empty()
+                }
                 Kind::Paired => {
-                    !w.name && (one_syllable(&w.form) || korean_number(&w.form).is_some())
+                    !w.name
+                        && (one_syllable(&w.form)
+                            || korean_number(&w.form).is_some()
+                            || !alike::of_korean(&w.form).is_empty())
                 }
             };
             let mut chars = w.form.chars().flat_map(small);
@@ -709,6 +718,7 @@ impl Pool {
             evening: false,
             hours: HashSet::new(),
             either: HashSet::new(),
+            alike: [HashSet::new(), HashSet::new()],
         };
         let mut all = Vec::new();
         let mut plain = HashSet::new();
@@ -737,6 +747,11 @@ impl Pool {
             }
             for n in spelled(word) {
                 pool.exact[Kind::Number as usize].insert(n);
+            }
+            match word.kind {
+                Kind::Paired => pool.alike[0].extend(alike::of_korean(&word.form)),
+                Kind::Letters => pool.alike[1].extend(alike::of_english(&word.form)),
+                Kind::Number => {}
             }
             let chars: Vec<char> = word.form.chars().collect();
             if word.kind == Kind::Paired {
@@ -854,6 +869,10 @@ impl Pool {
                     .into_iter()
                     .flatten()
                     .any(|other| same_stem(&word.form, other))
+                    || !word.name
+                        && alike::of_english(&word.form)
+                            .iter()
+                            .any(|g| self.alike[1].contains(g))
             }
             Kind::Paired => {
                 let chars: Vec<char> = word.form.chars().collect();
@@ -873,6 +892,12 @@ impl Pool {
                 // A word of one syllable, with or without a particle.
                 let days = days_of(&word.form);
                 if !days.is_empty() && days.iter().all(|d| self.is(Kind::Number, d)) {
+                    return true;
+                }
+                if alike::of_korean(&word.form)
+                    .iter()
+                    .any(|g| self.alike[0].contains(g))
+                {
                     return true;
                 }
                 let bare = one_syllable(&word.form);
@@ -1479,16 +1504,31 @@ fn counts_something(rest: &[char], single: bool) -> bool {
         return !single && rest.first().is_some_and(char::is_ascii_alphabetic);
     }
     let ends = |tail: &str| {
-        tail.is_empty()
-            || is_particle(tail)
-            || ["이상", "이하", "정도", "전", "뒤", "후"].contains(&tail)
+        let tail = ["마다", "씩", "가량", "정도", "이내"]
+            .iter()
+            .find_map(|w| tail.strip_prefix(w))
+            .unwrap_or(tail);
+        tail.is_empty() || is_particle(tail) || ["이상", "이하", "전", "뒤", "후"].contains(&tail)
     };
     COUNTED.iter().any(|unit| {
         let money_or_people = matches!(*unit, "원" | "명");
         word.strip_prefix(unit).is_some_and(|tail| {
             if single {
                 money_or_people && ends(tail)
-                    || !joined && matches!(*unit, "개" | "권" | "마리") && ends(tail)
+                    || !joined
+                        && matches!(
+                            *unit,
+                            "개" | "권"
+                                | "마리"
+                                | "장"
+                                | "분"
+                                | "그램"
+                                | "미터"
+                                | "킬로"
+                                | "리터"
+                                | "일"
+                        )
+                        && ends(tail)
             } else {
                 money_or_people || ends(tail)
             }
@@ -1501,6 +1541,7 @@ fn in_korean_words(chars: &[char], start: usize, bound: u64) -> Option<(u64, usi
     let (mut sum, mut section, mut digit) = (0, 0, None);
     let (mut great, mut small) = (u64::MAX, u64::MAX);
     let mut end = None;
+    let mut units = 0;
     let mut i = start;
     while let Some(c) = chars.get(i) {
         let unit = match c {
@@ -1523,6 +1564,7 @@ fn in_korean_words(chars: &[char], start: usize, bound: u64) -> Option<(u64, usi
             }
         };
         i += 1;
+        units += usize::from(unit > 0);
         match unit {
             0 => {}
             10_000 if great > unit => {
@@ -1538,7 +1580,9 @@ fn in_korean_words(chars: &[char], start: usize, bound: u64) -> Option<(u64, usi
         }
         let all = sum + section + digit.unwrap_or(0);
         let told = sum + section > 0;
-        if told && all < bound && counts_something(&chars[i..], i - start == 1) {
+        // 만 오천: two of them are a number whatever follows.
+        let two = units >= 2 && !chars.get(i).is_some_and(|c| is_paired(*c)) && digit.is_none();
+        if told && all < bound && (two || counts_something(&chars[i..], i - start == 1)) {
             end = Some((all, i));
         }
     }
@@ -1730,7 +1774,11 @@ fn words_of(sentence: &str) -> Words {
             .then_some(day)
     };
     let beside = |a: &Word, b: &Word| {
-        b.at.0 == a.at.1 + 1 && matches!(chars[a.at.1], '·' | '/' | ',' | 'ㆍ')
+        let between: String = chars[a.at.1..b.at.0].iter().collect();
+        // 화, 금 and 월 목 are no sentence's words where each is one syllable and nothing more.
+        let bare = |w: &Word| w.raw.chars().count() == 1;
+        ["·", "/", ",", "ㆍ"].contains(&between.as_str())
+            || bare(a) && bare(b) && [", ", " "].contains(&between.as_str())
     };
     for i in 1..out.len() {
         let (a, b) = (single(&out[i - 1]), single(&out[i]));

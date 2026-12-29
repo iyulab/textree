@@ -750,9 +750,9 @@ fn a_sentence_in_other_words_is_told_once_with_what_may_stand_for_it() {
         &garden(),
         &[append(
             "텃밭/물주기.md",
-            "\nThe door at the back jams; raise it first and then push hard.\n",
+            "\nThe door at the back whines; grease it first and then twist hard.\n",
         )],
-        "back door sticks - lift, then shove\n",
+        "back door squeaks - oil, then swivel\n",
     );
     let told: Vec<_> = c.missing.iter().map(|m| m.instead.is_some()).collect();
     assert_eq!((told, c.added.len()), (vec![true], 0));
@@ -762,9 +762,9 @@ fn a_sentence_in_other_words_is_told_once_with_what_may_stand_for_it() {
         &garden(),
         &[append(
             "텃밭/물주기.md",
-            "\nThe door at the back jams; raise it first and then push 3 times.\n",
+            "\nThe door at the back whines; grease it first and then twist 3 times.\n",
         )],
-        "back door sticks - lift, then shove\n",
+        "back door squeaks - oil, then swivel\n",
     );
     assert_eq!((c.missing.len(), c.added.len()), (1, 1));
 }
@@ -788,6 +788,53 @@ fn days_of_the_week_may_be_written_together() {
         "견습생은 월요일과 토요일에 나온다.\n",
     );
     assert_eq!(c.1, 1);
+}
+
+#[test]
+fn everyday_words_for_the_same_thing_are_the_same() {
+    let told = |source: &str, written: &str| {
+        let c = held(
+            &garden(),
+            &[append("텃밭/물주기.md", &format!("\n{written}"))],
+            source,
+        );
+        (c.missing.len(), c.added.len())
+    };
+    for (source, written) in [
+        ("찢어진 천막 버림\n", "해진 천막은 폐기했다.\n"),
+        ("작년 사료 영수증\n", "지난해 먹이 전표이다.\n"),
+        (
+            "garage tap is broken\n",
+            "The faucet in the garage is faulty.\n",
+        ),
+    ] {
+        assert_eq!(told(source, written), (0, 0), "{source}");
+    }
+    // What is opposite is not the same.
+    let c = told("찢어진 천막 버림\n", "새 텐트를 구입했다.\n");
+    assert_ne!(c, (0, 0));
+}
+
+#[test]
+fn counts_are_read_however_what_follows_them_is_written() {
+    let told = |source: &str, written: &str| {
+        let c = held(
+            &garden(),
+            &[append("텃밭/물주기.md", &format!("\n{written}"))],
+            source,
+        );
+        (c.missing.len(), c.added.len())
+    };
+    for (source, written) in [
+        ("교대 사십 분마다로 줄임\n", "교대는 40분으로 줄인다.\n"),
+        ("안내지 백 장 맡김\n", "안내지는 100장 맡겼다.\n"),
+        ("튜브 만 오천\n", "튜브는 1만 5천 원이다.\n"),
+        ("배달은 화, 금\n", "배달은 화요일과 금요일이다.\n"),
+        ("출고 월 목\n", "출고는 월요일과 목요일이다.\n"),
+    ] {
+        assert_eq!(told(source, written), (0, 0), "{source}");
+    }
+    assert_eq!(told("안내지 백 장 맡김\n", "안내지는 200장 맡겼다.\n").1, 1);
 }
 
 #[test]
