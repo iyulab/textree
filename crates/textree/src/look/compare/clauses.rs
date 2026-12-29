@@ -267,6 +267,10 @@ pub(super) fn clauses(words: &[Word], parts: &[usize], first: usize) -> Vec<Clau
         {
             continue;
         }
+        // One verb beside the rest is how it ended: 오시라고 해놨어.
+        if korean && to == i + 1 {
+            continue;
+        }
         out.push(Clause {
             why: Why::Beside,
             from: i,
@@ -393,6 +397,10 @@ fn korean(words: &[Word], i: usize) -> Option<(Why, usize)> {
         "이후로",
         "이상",
     ];
+    // 칠하는 날은 토요일: which day it is.
+    if raw == "날은" && words.get(i + 1).is_some_and(is_time) {
+        return None;
+    }
     if alone.contains(&raw) {
         return (i > 0).then_some((Why::Condition, 1));
     }
@@ -456,6 +464,25 @@ fn korean(words: &[Word], i: usize) -> Option<(Why, usize)> {
         && words.get(i + 1).is_some_and(|w| w.part == word.part)
     {
         return Some((Why::Reason, 1));
+    }
+    // What has to be, or must not, and no condition: 갈면 되죠, 떨어지면 안 됨. How it is done, and
+    // no reason: 모아서 낸다.
+    let next = |n: usize| words.get(i + n).map_or("", |w| w.raw.as_str());
+    let done = |w: &str| w.starts_with(['되', '돼', '됨', '된', '될']);
+    let must = done(next(1)) || next(1) == "안" && done(next(2));
+    let how = [
+        "모아서",
+        "골라서",
+        "나눠서",
+        "키워서",
+        "줄여서",
+        "맞춰서",
+        "합쳐서",
+        "돌려서",
+        "묶어서",
+    ];
+    if raw.ends_with('면') && must || how.contains(&raw) {
+        return None;
     }
     let last = chars[chars.len() - 1];
     let before = chars[chars.len() - 2];

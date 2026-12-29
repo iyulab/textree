@@ -700,6 +700,16 @@ fn a_time_is_the_same_however_it_is_written() {
             "말리는 건 닷새, 신청 0명\n",
             "말리는 데 5일이 걸린다. 신청한 사람은 없다.\n",
         ),
+        ("면접 1/14 오후 두 시\n", "면접은 1월 14일 14시에 본다.\n"),
+        ("문은 열 시에 닫기\n", "문은 22시에 닫는다.\n"),
+        (
+            "영하면 물청소 안 함, 그릇은 백열두 개\n",
+            "0도 아래에서는 물청소를 하지 않는다. 그릇은 112개다.\n",
+        ),
+        (
+            "harvest supper 3 October, 60 tickets\n",
+            "Harvest supper: 3 October, sixty tickets.\n",
+        ),
     ] {
         let c = held(
             &garden(),
@@ -757,4 +767,32 @@ fn a_sentence_in_other_words_is_told_once_with_what_may_stand_for_it() {
         "back door sticks - lift, then shove\n",
     );
     assert_eq!((c.missing.len(), c.added.len()), (1, 1));
+}
+
+#[test]
+fn days_of_the_week_may_be_written_together() {
+    let told = |source: &str, written: &str| {
+        let c = held(
+            &garden(),
+            &[append("텃밭/물주기.md", &format!("\n{written}"))],
+            source,
+        );
+        (c.missing.len(), c.added.len())
+    };
+    let written = "견습생은 월요일, 수요일, 금요일에 나온다.\n";
+    assert_eq!(told("견습생 월수금 나오기로\n", written), (0, 0));
+    assert_eq!(told("견습생 월·수·금만 나오기로\n", written), (0, 0));
+    // Another day is not one of them.
+    let c = told(
+        "견습생 월수금 나오기로\n",
+        "견습생은 월요일과 토요일에 나온다.\n",
+    );
+    assert_eq!(c.1, 1);
+}
+
+#[test]
+fn what_has_to_be_done_and_how_is_no_condition() {
+    let source = "갈색 단화는 뒤축만 갈면 되죠\n원서는 담임이 모아서 낸다\n칠하는 날은 토요일\n";
+    let written = "갈색 단화는 뒤축만 교체한다.\n\n원서는 담임이 낸다.\n\n토요일에 칠한다.\n";
+    assert_eq!(clauses(source, written), []);
 }

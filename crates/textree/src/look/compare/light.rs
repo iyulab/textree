@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 /// English words, folded. Units are said by their numbers, and that something is not known, or was
 /// said or decided by someone, is not a thing said of it.
 const ENGLISH: &str = "
+    didn haven hasn hadn wouldn couldn shouldn aren won weren honestly suppose whoever
     a about above according after again against agreed all almost also am an and another any
     anyone anything anyway are aren as ask asked asks at back be because been before being btw
     but by came can cannot certain clear come comes could day days decided did do does doesn don
@@ -28,6 +29,7 @@ const ENGLISH: &str = "
 /// Korean words as they are, those of one syllable also with a particle.
 const KOREAN: &str = "
     ㅋㅋ ㅎㅎ ㅠㅠ 가 개 거 건 걸 것 게 곳 과 권 그 꼭 네 년 는 님 다 다들 달 더 도 됨 둘 듯 등 때 또 로 를 마리 만 명 못 뭐 및 번 분 수 시 시간
+    글쎄 넵 네네 딱 늘 결국 아무도 제대로 건지 건진 한해 한해서
     씨 아 아마 아무튼 안 알 암튼 약 얘기 어 에 오 와 왜 우선 원 월 은 을 음 응 의 이 이번 일 일단 잘 장 저 전 좀 주 중 즉 쪽 쯤 참 초 층 한 함 헐
     호 후 날 날짜 다음 말 일 자리 점 상태 말고 끝내 온통 외 제가 저는 우린 내가 나는 나만 알지 하지 못한다 앎 차례 처음 마지막 저마다 각자 자꾸 계속 이번달 이번주 다음주 다음달 담달 담주 당분간 나중 나중에 언제 언제까지 어디 어디서 누가 누구 무엇 몇시 많이 조금 아주 매우 정말 진짜 거의 바로 먼저 같이 함께 각각 미정 필요 예정
 ";

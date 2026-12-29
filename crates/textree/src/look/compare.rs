@@ -894,9 +894,11 @@ impl Written {
                 }
             }
             for (clause, all) in open {
+                // One Korean word beside the rest is mostly how it is said: `맡겨 둠, 급함`.
+                let least = if unit.is_korean() { 2 } else { 1 };
                 let marked = free.get(&clause.why).copied().unwrap_or(0) > 0;
                 let skip = match clause.why {
-                    Why::Beside => all == 0 || !sure || other >= FEW,
+                    Why::Beside => all < least || !sure || other >= 2,
                     Why::Aside => all == 0 || !sure || marked,
                     _ if !sure && all > 0 => false,
                     _ => marked,
@@ -908,6 +910,10 @@ impl Written {
                     continue;
                 }
                 let clause = unit.trimmed(&clause, &own);
+                // All that is not there is the word that marks it, as 한해 or 까지.
+                if unit.is_only_a_mark(&clause) {
+                    continue;
+                }
                 let text = unit.text_of(&clause);
                 let part = Missing {
                     line: unit.line,

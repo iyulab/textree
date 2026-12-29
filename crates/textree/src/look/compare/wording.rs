@@ -48,6 +48,8 @@ pub(super) struct Unit {
     titles: Vec<(String, usize)>,
     /// A day with its month.
     dates: Vec<(String, usize)>,
+    /// What may be one: `1/14`, which is also a part of something.
+    maybe_dates: Vec<String>,
 }
 
 /// The words a sentence is looked for in.
@@ -67,6 +69,8 @@ pub(super) struct Pool {
     evening: bool,
     /// The hours of what is written as a time.
     hours: HashSet<u32>,
+    /// Hours of twelve that are not said to be in the morning: 열 시 is 10 or 22.
+    either: HashSet<u32>,
 }
 
 /// What of a sentence was not found.
@@ -115,7 +119,10 @@ impl Gaps {
     /// Whether a sentence of the text is gone. A note says more than one thing in a sentence, so a part of
     /// it is looked at by itself.
     pub fn is_lost(&self) -> bool {
-        let gone = |p: &Part| p.own == 0 && p.open >= 1 && p.counted >= 2;
+        // Two words of a part are easily said in others; two that are all of a sentence are looked at.
+        let several = self.parts.iter().filter(|p| p.counted > 0).count() > 1;
+        let few = if several { FEW } else { 2 };
+        let gone = |p: &Part| p.own == 0 && p.open >= 1 && p.counted >= few;
         // One word of three may be there by chance.
         let thin = self.own <= 1 && self.open >= 2 && self.counted == FEW;
         !self.quiet && (self.is_gap() || thin || self.parts.iter().any(gone))
@@ -285,6 +292,13 @@ impl Unit {
         nfc(&self.text).chars().skip(from).take(to - from).collect()
     }
 
+    /// Whether what is left of a Korean clause is the word that marks it, and that says nothing else.
+    pub fn is_only_a_mark(&self, clause: &Clause) -> bool {
+        const MARKS: [&str; 6] = ["한해", "한해서", "까지", "까지만", "시까지", "시부터"];
+        let last = &self.words[clause.mark.0];
+        clause.to - clause.from == 1 && MARKS.contains(&last.raw.as_str())
+    }
+
     /// Which of the words that a clause is told by are in a pool, and how many there are. In Korean the
     /// clause ends with what marks it, and may start with what belongs to the rest.
     pub fn trimmed(&self, clause: &Clause, pool: &Pool) -> Clause {
@@ -363,6 +377,10 @@ impl Unit {
             let mut words = text.split(|c: char| !c.is_alphanumeric());
             text != self.text && words.all(|w| ["", "and", "및", "와", "과"].contains(&w))
         }
+    }
+
+    pub fn is_korean(&self) -> bool {
+        self.words.iter().any(|w| w.kind == Kind::Paired)
     }
 
     pub fn is_heading(&self) -> bool {
@@ -690,6 +708,7 @@ impl Pool {
             days: HashSet::new(),
             evening: false,
             hours: HashSet::new(),
+            either: HashSet::new(),
         };
         let mut all = Vec::new();
         let mut plain = HashSet::new();
@@ -703,6 +722,8 @@ impl Pool {
             }
             pool.texts.push(unit.text.clone());
             pool.dates.extend(unit.dates.iter().map(|(d, _)| d.clone()));
+            pool.dates.extend(unit.maybe_dates.iter().cloned());
+            pool.either.extend(hours_of_twelve(&unit.words));
             all.extend(&unit.words);
         }
         pool.days.retain(|n| !plain.contains(n));
@@ -811,11 +832,12 @@ impl Pool {
                 };
                 // 0명, `nobody came`
                 if n == 0 {
-                    return ["없", "no", "none", "nobody", "zero"]
+                    return ["없", "영하", "no", "none", "nobody", "zero"]
                         .iter()
                         .any(|w| self.says(w));
                 }
                 (13..24).contains(&n) && self.evening && there(n - 12)
+                    || n > 12 && self.either.contains(&(n - 12))
                     || (1..12).contains(&n) && there(n + 12)
             }
             Kind::Letters => {
@@ -849,6 +871,10 @@ impl Pool {
                     return true;
                 }
                 // A word of one syllable, with or without a particle.
+                let days = days_of(&word.form);
+                if !days.is_empty() && days.iter().all(|d| self.is(Kind::Number, d)) {
+                    return true;
+                }
                 let bare = one_syllable(&word.form);
                 bare && self
                     .starts
@@ -857,6 +883,49 @@ impl Pool {
             }
         }
     }
+}
+
+/// The days of the week that a Korean word is made of: 월수금, 화목은.
+fn days_of(word: &str) -> Vec<String> {
+    let days: Vec<usize> = word.chars().map_while(day_of_week).collect();
+    let rest: String = word.chars().skip(days.len()).collect();
+    let in_order = days.len() > 1 && days.windows(2).all(|d| d[0] < d[1]);
+    if !in_order || !(rest.is_empty() || is_particle(&rest)) {
+        return Vec::new();
+    }
+    days.into_iter().map(day_form).collect()
+}
+
+/// The hours a sentence says of twelve, unless they are in the morning.
+fn hours_of_twelve(words: &[Word]) -> Vec<u32> {
+    let hour = |rest: &str| {
+        let rest = rest.strip_prefix('시');
+        rest.is_some_and(|r| r.is_empty() || is_particle(r) || r.starts_with(['반', '쯤']))
+    };
+    let mut out = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        let n = match word.kind {
+            Kind::Number => word.form.parse().ok(),
+            Kind::Paired => korean_number(&word.form),
+            Kind::Letters => None,
+        };
+        let after = words.get(i + 1).is_some_and(|w| hour(&w.raw));
+        // 열시에
+        let within = || {
+            let mut rest = word.raw.char_indices().map(|(at, _)| &word.raw[at..]);
+            word.kind == Kind::Paired && rest.any(hour)
+        };
+        let morning = i > 0
+            && ["오전", "아침", "새벽"]
+                .iter()
+                .any(|m| words[i - 1].raw.starts_with(m));
+        if let Some(n) = n.filter(|n| (1..12).contains(n)) {
+            if !morning && (after || within()) {
+                out.push(n);
+            }
+        }
+    }
+    out
 }
 
 /// The numbers a word stands for besides itself.
@@ -876,11 +945,18 @@ fn spelled(word: &Word) -> Vec<String> {
         "sat" => Some("day saturday"),
         "sun" => Some("day sunday"),
         "wed" => Some("day wednesday"),
+        // 50%
+        "half" | "절반" | "반" => Some("50"),
         _ => None,
+    };
+    let days = match word.kind {
+        Kind::Paired => days_of(&word.form),
+        _ => Vec::new(),
     };
     n.map(|n| n.to_string())
         .into_iter()
         .chain(day.map(str::to_string))
+        .chain(days)
         .collect()
 }
 
@@ -962,6 +1038,13 @@ fn korean_number(word: &str) -> Option<u32> {
         ("아흐레", 9),
         ("보름", 15),
     ];
+    // 백열두
+    if let Some(rest) = word.strip_prefix('백') {
+        let native = ["열", "스물", "스무", "서른", "마흔", "쉰", "예순"];
+        if native.iter().any(|w| rest.starts_with(w)) {
+            return korean_number(rest).map(|n| 100 + n);
+        }
+    }
     let find = |word: &str| WORDS.iter().find(|(w, _)| word.starts_with(w));
     // 열두, 스물다섯
     let tens = [
@@ -1101,6 +1184,7 @@ fn units_of_lines(text: &str, skip: usize, headings: &HashSet<usize>) -> Vec<Uni
                 heading: headings.contains(&(i + 1)),
                 only_links: only_links(sentence),
                 dates: dates(&words),
+                maybe_dates: maybe_dates(sentence, &words),
                 words,
                 titles,
             });
@@ -1120,6 +1204,7 @@ pub(super) fn name_of(text: &str) -> Unit {
         words: words_of(text).words,
         titles: Vec::new(),
         dates: Vec::new(),
+        maybe_dates: Vec::new(),
     }
 }
 
@@ -1135,6 +1220,15 @@ fn bare(line: &str) -> &str {
             .trim_start_matches("* ")
             .trim_start_matches("+ ")
             .trim_start();
+        // `1.3 ` counts them in a list of lists.
+        if let Some((n, item)) = next.split_once(' ') {
+            let mut parts = n.split('.');
+            let counts = |p: &str| (1..=2).contains(&p.len()) && p.parse::<u32>().is_ok();
+            if n.contains('.') && parts.all(counts) && item.starts_with(char::is_uppercase) {
+                rest = item;
+                continue;
+            }
+        }
         // `3. ` counts the items of a list.
         let digits = next.len() - next.trim_start_matches(|c: char| c.is_ascii_digit()).len();
         let item = next[digits..].strip_prefix(". ");
@@ -1240,7 +1334,8 @@ fn dates(words: &[Word]) -> Vec<(String, usize)> {
             (Some(m), ..) if digits(w) && month(m) => {
                 out.push((format!("{}-{}", m.form, w.form), i))
             }
-            (Some(d), ..) if month(w) && digits(d) => {
+            // but not the 60 of `3 October, 60 tickets`
+            (Some(d), ..) if month(w) && digits(d) && d.at.0 == w.at.1 + 1 => {
                 out.push((format!("{}-{}", w.form, d.form), i + 1))
             }
             // 12월 20일
@@ -1254,6 +1349,26 @@ fn dates(words: &[Word]) -> Vec<(String, usize)> {
                 out.push((format!("{}-{}", m.form, d.form), i + 2));
             }
             _ => {}
+        }
+    }
+    out
+}
+
+/// Each `1/14` of a Korean sentence, as `1-14`.
+fn maybe_dates(sentence: &str, words: &[Word]) -> Vec<String> {
+    let chars: Vec<char> = nfc(sentence).chars().collect();
+    if !chars.iter().any(|c| is_paired(*c)) {
+        return Vec::new();
+    }
+    let number = |w: &Word, most: u32| {
+        let n: Option<u32> = w.form.parse().ok();
+        n.filter(|n| w.kind == Kind::Number && (1..=most).contains(n))
+    };
+    let mut out = Vec::new();
+    for pair in words.windows(2) {
+        let joined = pair[1].at.0 == pair[0].at.1 + 1 && chars[pair[0].at.1] == '/';
+        if let (true, Some(m), Some(d)) = (joined, number(&pair[0], 12), number(&pair[1], 31)) {
+            out.push(format!("{m}-{d}"));
         }
     }
     out
@@ -1303,7 +1418,14 @@ fn in_myriads(chars: &[char], start: usize) -> Option<(u64, usize)> {
 }
 
 /// What is counted in Korean, as it follows a number written in words.
-const COUNTED: [&str; 38] = [
+const COUNTED: [&str; 45] = [
+    "켤레",
+    "그릇",
+    "송이",
+    "포기",
+    "그루",
+    "인분",
+    "잔",
     "원",
     "명",
     "개월",
@@ -1600,6 +1722,30 @@ fn words_of(sentence: &str) -> Words {
             };
         }
     }
+    // 금·토만: days beside each other.
+    let single = |w: &Word| {
+        let mut rest = w.raw.chars();
+        let day = rest.next().and_then(day_of_week)?;
+        (w.kind == Kind::Paired && (rest.as_str().is_empty() || is_particle(rest.as_str())))
+            .then_some(day)
+    };
+    let beside = |a: &Word, b: &Word| {
+        b.at.0 == a.at.1 + 1 && matches!(chars[a.at.1], '·' | '/' | ',' | 'ㆍ')
+    };
+    for i in 1..out.len() {
+        let (a, b) = (single(&out[i - 1]), single(&out[i]));
+        // The one before may be a day already.
+        let first = a.is_some() || out[i - 1].form.starts_with("day ");
+        if let (true, true, Some(b)) = (first, beside(&out[i - 1], &out[i]), b) {
+            for (at, day) in [(i - 1, a), (i, Some(b))] {
+                if let Some(day) = day {
+                    out[at].kind = Kind::Number;
+                    out[at].form = day_form(day);
+                    out[at].light = false;
+                }
+            }
+        }
+    }
     titles.retain(|(_, at)| *at < out.len());
     Words { words: out, titles }
 }
@@ -1682,17 +1828,18 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
     }
 }
 
+const DAYS: [&str; 7] = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+];
+
 /// A day of the week or a month, in one spelling.
 fn calendar(form: &str, raw: &str) -> Option<String> {
-    const DAYS: [&str; 7] = [
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    ];
     const MONTHS: [&str; 12] = [
         "january",
         "february",
@@ -1709,6 +1856,7 @@ fn calendar(form: &str, raw: &str) -> Option<String> {
     ];
     let short = |full: &str| {
         full == form
+            || matches!((form, full), ("weds", "wednesday"))
             || form.len() >= 3 && form.len() <= 5 && full.starts_with(form)
             || form.strip_suffix('s') == Some(full)
     };
@@ -1726,18 +1874,17 @@ fn calendar(form: &str, raw: &str) -> Option<String> {
 
 fn korean_day(chars: &[char]) -> Option<String> {
     let first = chars.first()?;
-    let day = "월화수목금토일".chars().position(|d| d == *first)?;
+    let day = day_of_week(*first)?;
     let named = matches!(chars.get(1..3), Some(['요', '일'])) || chars.get(1) == Some(&'욜');
-    const DAYS: [&str; 7] = [
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    ];
-    named.then(|| format!("day {}", DAYS[day]))
+    named.then(|| day_form(day))
+}
+
+fn day_of_week(c: char) -> Option<usize> {
+    "월화수목금토일".chars().position(|d| d == c)
+}
+
+fn day_form(day: usize) -> String {
+    format!("day {}", DAYS[day])
 }
 
 #[cfg(test)]
