@@ -135,6 +135,13 @@ public sealed partial class Ingester
                 if (c.Document is null)
                 {
                     c = c with { NewName = Heard(c.NewName!, text), Title = Heard(c.Title!, text) };
+                    var told = lines.Where(l => part.Lines.Contains(l.Number)).Select(l => l.Text).ToList();
+                    if (Copying.Starts(text).Intersect(Copying.Starts(c.Title)).Any() || ScriptOf(c.Title.FirstOrDefault(char.IsLetter)) == ScriptOf(text.FirstOrDefault(char.IsLetter)))
+                    {
+                        var title = text.Contains(c.Title, StringComparison.OrdinalIgnoreCase) ? c.Title : Told(c.Title, told, hierarchy);
+                        var named = c with { Title = title, NewName = Regex.Replace(title.ToLowerInvariant(), @"[^\p{L}\p{N}]+", "-").Trim('-') + (c.Form == "add_document" ? ".md" : "") };
+                        c = Same(title, c.Title) ? c : hierarchy.Document(TargetPath(named)) is null ? named : named with { NewName = c.NewName };
+                    }
                 }
                 places[p] = c.Form is "append_section" or "add_to_section"
                     ? new Target { Path = c.Document!, Form = c.Form }
@@ -190,6 +197,31 @@ public sealed partial class Ingester
         var numbers = Digits().Matches(note).Select(m => m.Value.TrimStart('0')).ToHashSet(StringComparer.Ordinal);
         var bare = Regex.Replace(name, @"[-_ ]*\d+(?:[-_./: ]\d+)*", m => Digits().Matches(m.Value).All(n => numbers.Contains(n.Value.TrimStart('0'))) ? m.Value : "").Trim('-', '_', ' ', ',');
         return bare.Any(char.IsLetter) ? bare : name;
+    }
+
+    /// <summary>
+    /// The title of a new document in words that its lines or the titles of the folder have: "rent increase" over "rent is 900
+    /// from may" says more than the note does. Without any, the title is how the first line begins.
+    /// </summary>
+    private static string Told(string title, List<string> lines, Hierarchy h)
+    {
+        var heard = Copying.Starts(string.Join('\n', lines) + "\n" + string.Join('\n', h.Documents.Select(d => d.Title))).ToHashSet(StringComparer.Ordinal);
+        var words = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var kept = words.Where(w => Copying.Starts(w).All(heard.Contains)).ToList();
+        if (kept.Count == words.Length)
+        {
+            return title;
+        }
+        while (kept.Count > 0 && Copying.Says(kept[^1]) == 0)
+        {
+            kept.RemoveAt(kept.Count - 1);
+        }
+        while (kept.Count > 0 && Copying.Says(kept[0]) == 0)
+        {
+            kept.RemoveAt(0);
+        }
+        var name = kept.Count > 0 ? string.Join(' ', kept) : string.Join(' ', Regex.Split(Copying.Clean(Copying.Cut([(1, lines[0])])[0].Text), @"[,;:(]\s")[0].Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(5));
+        return name.Any(char.IsLetter) ? char.ToUpperInvariant(name[0]) + name[1..].TrimEnd(',', '.', ':', ';', '-', '!', '?') : title;
     }
 
     /// <summary>Whether the note is in the language the documents are in, as far as the script tells.</summary>
@@ -321,6 +353,14 @@ public sealed partial class Ingester
             made.ForEach(m => m.Pieces.RemoveAll(last.Contains));
             head.AddRange(last);
         }
+        else if (Loose(lines) is { } stray)
+        {
+            foreach (var piece in pieces.Where(p => p.Line == stray).ToList())
+            {
+                made.ForEach(m => m.Pieces.Remove(piece));
+                left[piece] = "says when it ended, but not what";
+            }
+        }
         made.RemoveAll(m => m.Pieces.Count == 0);
         await LeaveKnownAsync();
         made = [.. made.OrderBy(m => m.Pieces[0].Line).ThenBy(m => m.Pieces[0].At)];
@@ -359,9 +399,25 @@ public sealed partial class Ingester
         }
         return Hold(h, targets, text);
 
-        string Worded(JsonObject o, List<Copying.Piece> own) => Copying.Line(own, own[0].Line == lines[0].Number && Meeting().IsMatch(lines[0].Text) ? "" : Known(Text(o["about"])),
+        string Worded(JsonObject o, List<Copying.Piece> own) => Copying.Line(own, own[0].Line == lines[0].Number && Held().IsMatch(lines[0].Text) ? "" : Known(Text(o["about"]), own),
             made.Count(m => m.Of["pieces"] is { } other && JsonNode.DeepEquals(other, o["pieces"])) > 1);
-        string Known(string name) => Copying.About(name, w => seen.Contains(Start(w.ToLowerInvariant())));
+        string Known(string name, List<Copying.Piece> own) => Copying.About(name, w => seen.Contains(Start(w.ToLowerInvariant()))) is { Length: > 0 } about && From(about, own) is not null ? about : "";
+
+        // What stands in front of a line was told in the line, or in one line before it that it goes on about: a name out of a
+        // later line, or out of several, makes the line say what the note does not. Gives the line's number, or its own.
+        int? From(string about, List<Copying.Piece> own)
+        {
+            var first = own[0].Line;
+            var here = Copying.Starts(string.Join('\n', own.Select(p => p.Speaker + " " + p.Text)));
+            var rest = Copying.Starts(about).Where(w => !here.Contains(w)).ToList();
+            if (rest.Count == 0)
+            {
+                return first;
+            }
+            var before = lines.Where(l => l.Number < first).ToList();
+            var near = before.TakeLast(4).Reverse().Append(before.LastOrDefault(l => l.Text.TrimEnd().EndsWith(':'))).Append(before.FirstOrDefault(l => l.Number == Under(lines, first)));
+            return near.OfType<NoteLine>().FirstOrDefault(l => Copying.Starts(l.Text) is var said && rest.All(said.Contains))?.Number;
+        }
 
         // What a document says already is not put in again. A new line is shown with the document that has the line most like
         // it, and goes when the model finds nothing new in it and the code no number, no doubt and no unheard word.
@@ -452,7 +508,8 @@ public sealed partial class Ingester
                 var words = Copying.Starts(Text(m.Of["about"]) + " " + string.Join(' ', m.Pieces.Select(p => p.Text)));
                 var over = at >= 1 && at <= all.Length ? all[at - 1] + "\n" + (all.Take(at).LastOrDefault(l => Paragraphs.HeadingLevel(l) > 1) ?? "") : "";
                 var name = Copying.Starts(Text(m.Of["about"]));
-                if ((over.Length > 0 || name.Count == 0) && !Copying.Starts(over).Any(words.Contains) || (name.Count > 0 && name.SequenceEqual(Copying.Starts(Text(before.Of["about"])))))
+                if ((over.Length > 0 || name.Count == 0) && !Copying.Starts(over).Any(words.Contains) || (name.Count > 0 && name.SequenceEqual(Copying.Starts(Text(before.Of["about"]))))
+                    || Pointing().IsMatch(Copying.Clean(m.Pieces[0].Text)) || (Known(Text(m.Of["about"]), m.Pieces).Length > 0 && From(Text(m.Of["about"]), m.Pieces) is { } from && from != m.Pieces[0].Line && before.Pieces.Any(p => p.Line == from)))
                 {
                     m.Of["after"] = before.Of["after"]?.DeepClone();
                 }
@@ -873,6 +930,12 @@ public sealed partial class Ingester
                     parts.RemoveAll(p => p.Lines.Count == 0);
                     parts.First(p => p.Lines.Contains(lines[0].Number)).Lines.Add(end);
                 }
+                else if (Loose(lines) is { } stray && parts.Any(p => !p.Talk && p.Lines.Any(n => n != stray)))
+                {
+                    parts.ForEach(p => p.Lines.Remove(stray));
+                    parts.RemoveAll(p => p.Lines.Count == 0);
+                    parts.Add(new Part("when it ended", null, [stray]) { Talk = true });
+                }
                 around.Talk.UnionWith(parts.Where(p => p.Talk).SelectMany(p => p.Lines).Except(parts.Where(p => !p.Talk).SelectMany(p => p.Lines)));
                 return Settled(parts);
             }
@@ -910,14 +973,28 @@ public sealed partial class Ingester
     }
 
     /// <summary>The last line of minutes when it only says when they ended ("closed 20:50", «끝 9시»); null for any other note.</summary>
-    private static int? Closing(List<NoteLine> lines) =>
-        lines.Count > 2 && Ended().IsMatch(lines[^1].Text) && Copying.Says(lines[^1].Text) <= 4 && (lines[0].Text.Any(char.IsDigit) || Meeting().IsMatch(lines[0].Text)) ? lines[^1].Number : null;
+    private static int? Closing(List<NoteLine> lines) => Held().IsMatch(lines[0].Text) ? Loose(lines) : null;
 
-    [GeneratedRegex(@"^\W*(?:(?:we |all )?(?:closed|ended|end|finished|done|over|adjourned|wrapped up)\b.*\d|(?:끝|마침|종료|폐회|산회|해산).*\d|.*\d\S*(?: \S+)? ?(?:끝|마침|종료|폐회|산회|해산)\S{0,2}\W*$)", RegexOptions.IgnoreCase)]
+    /// <summary>The last line of a note when it says when something ended and not what: put under another matter it would end that one.</summary>
+    private static int? Loose(List<NoteLine> lines)
+    {
+        var last = lines[^1].Text;
+        return lines.Count > 2 && Ended().IsMatch(last) && Hour().IsMatch(last) && !Ending().Replace(Hour().Replace(Ended().Replace(last, " "), " "), " ").Any(char.IsLetterOrDigit) ? lines[^1].Number : null;
+    }
+
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:closed|ended|ends?|finished|done|over|adjourned|wrapped up|(?:끝|마침|마쳤|마무리|종료|폐회|산회|해산)\p{L}{0,3})(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex Ended();
 
-    [GeneratedRegex(@"\b(?:meeting|mtg|minutes|committee|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun)(?:day)?\b|회의|모임|요일", RegexOptions.IgnoreCase)]
-    private static partial Regex Meeting();
+    [GeneratedRegex(@"\d{1,2}(?:[:.]\d{2})?(?:\s?시(?:\s?반|\s?\d{1,2}\s?분)?)?|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열한|열두|열)\s?시(?:\s?반|\s?\p{L}{1,3}\s?분)?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:[ -](?:thirty|fifteen|forty|twenty|ten))?\b|\b(?:noon|midnight)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Hour();
+
+    /// <summary>What stands with the hour something ended at and does not say what it was.</summary>
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:we|all|the|it|was|meeting|at|by|just|around|about|half|quarter|past|to|before|after|pm|am|p\.m|a\.m|o'clock|ish|today|tonight|오늘|오전|오후|아침|낮|저녁|밤|새벽|대략|약|거의|다|회의|모임|우리)(?![\p{L}\p{N}])|(?<!\p{L})(?:에|쯤에?|경에?|정도에?|넘어서?|조금|좀|전에?|되어서야|돼서야|돼서)(?!\p{L})|ish\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Ending();
+
+    /// <summary>A line that tells of people who met.</summary>
+    [GeneratedRegex(@"\b(?:meeting|mtg|minutes|committee|group|club night|agm)\b|회의|모임|총회|반상회", RegexOptions.IgnoreCase)]
+    private static partial Regex Held();
 
     /// <summary>The line of the note that another one is set in under, by its indent or an arrow; null for one that is not.</summary>
     private static int? Under(List<NoteLine> lines, int number)
@@ -1056,6 +1133,15 @@ public sealed partial class Ingester
         foreach (var (before, l) in lines.Zip(lines.Skip(1)))
         {
             var text = l.Text[(l.Text.IndexOf(": ", StringComparison.Ordinal) + 1)..].Trim();
+            if (Pointing().IsMatch(Copying.Clean(text)) && Under(lines, l.Number) is null && parts.Where(p => p.Lines.Contains(l.Number)).ToList() is [{ Talk: false } torn] && !torn.Lines.Contains(before.Number)
+                && parts.FirstOrDefault(p => !p.Talk && p.Lines.Contains(before.Number)) is { } with && (torn.Document is null || !Copying.Starts(h.Document(torn.Document)!.Title).Any(Copying.Starts(Copying.Clean(text)).Contains)))
+            {
+                // "They want two as well" is about those of the line before it.
+                torn.Lines.Remove(l.Number);
+                with.Lines.Add(l.Number);
+                with.Lines.Sort();
+                continue;
+            }
             if (!said.Contains(l.Number) || !said.Contains(before.Number) || Copying.Says(text) > 10 || text.Any(char.IsDigit) || parts.Where(p => p.Lines.Contains(l.Number)).ToList() is not [{ Talk: false } own])
             {
                 continue;
@@ -1260,7 +1346,7 @@ public sealed partial class Ingester
     private static partial Regex Days();
 
     /// <summary>What a sentence opens with when it tells of somebody or something named before it.</summary>
-    [GeneratedRegex(@"^(?:they|he|she|it|them|those|these)(?:'\w+)?\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:they|he|she|it|them|those|these)(?:'\w+)?\b|^그 (?!후|뒤|때|날|다음|전|외|밖|동안|대신|중)\p{L}", RegexOptions.IgnoreCase)]
     private static partial Regex Pointing();
 
     [GeneratedRegex(@"^\W*(?:[\w'’]+ ){1,2}(?:it|them|that one|this one)\b|^\W*(?:그건|그거|그것|그게|이건|이거)", RegexOptions.IgnoreCase)]
@@ -1419,7 +1505,9 @@ public sealed partial class Ingester
         {
             if (around.Tags.FirstOrDefault(k => Same(k, tag)) is { } known && !known.Contains(' ') && targets.All(t => t.Written.Tags.Count < 2))
             {
-                foreach (var t in targets.Where(t => t.Title is not null && !t.Written.Tags.Contains(known)))
+                // Of a new document only what its own lines tell of.
+                var word = Copying.Starts(known);
+                foreach (var t in targets.Where(t => t.Title is not null && !t.Written.Tags.Contains(known) && Copying.Starts(t.Title + "\n" + t.Path + "\n" + string.Join('\n', lines.Where(l => t.Lines.Contains(l.Number)).Select(l => l.Text))).Any(word.Contains)))
                 {
                     t.Written.Tags.Add(known);
                 }

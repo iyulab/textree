@@ -99,6 +99,10 @@ internal static partial class Copying
                 // A "yes" to a question is an answer, not noise.
                 next = (piece.Text.Any(c => c is >= '\u3131' and <= '\uD7A3') ? "네" : "Yes") + (next.Length > 0 ? ", " + next : "");
             }
+            else if (before is { Asks: true })
+            {
+                next = Four().Replace(next, "네, ");
+            }
             before = piece;
             if (next.Length == 0)
             {
@@ -221,8 +225,8 @@ internal static partial class Copying
     [GeneratedRegex(@"[ㅋㅎㅠㅜㅇ]{2,}|(?<![\p{L}\p{N}])[ㅋㅎㅠㅜ](?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:lol|haha|btw|pls|omg)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex Noise();
 
-    /// <summary>The words a chatty sentence opens with before it says anything.</summary>
-    [GeneratedRegex(@"^\W*(?:(?:oh|ok|okay|well|anyway|hey|ye+s+|yeah|yep|and|also|omg|아|참|오|헐|응|네|그리고|근데)(?:[\s,.!]+|$)|(?:nice|cool|great|k|ugh|haha|wow|엥|헉|어|굿)(?:[,.!?]+\s*|$))+", RegexOptions.IgnoreCase)]
+    /// <summary>The words a chatty sentence opens with before it says anything; those that can be more than that only with a comma or a stop after them.</summary>
+    [GeneratedRegex(@"^\W*(?:(?:oh|ok(?:ay)?(?! (?:to|with|for|by|on|if|as|from|until)\b)|anyway|hey|ye+s+|yeah|yep|and|also|omg|아|헐|응|그리고|근데)(?:[\s,.!]+|$)|(?:nice|cool|great|k|ugh|haha|wow|well|엥|헉|어|굿|네|참|오)(?:[,.!?]+\s*|$))+", RegexOptions.IgnoreCase)]
     private static partial Regex Opening();
 
     [GeneratedRegex(@"(?<![\p{L}\p{N}'’])(?:i(?=['’ ])|dont|doesnt|didnt|wont|cant|couldnt|wouldnt|shouldnt|isnt|arent|wasnt|werent|havent|hasnt|hadnt|thats|theres|whats|shes|hes|theyre|youre|im|ive|cos|thru)(?![\p{L}\p{N}])")]
@@ -237,6 +241,10 @@ internal static partial class Copying
 
     [GeneratedRegex(@"^\W*(?:ye+s+|yeah|yep|yup|ok|okay|sure|네+|넵|넹|응+|ㅇㅇ|ㅇㅋ|ㄴㅔ)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex Yes();
+
+    /// <summary>«네» that answers, and does not count what comes after it.</summary>
+    [GeneratedRegex(@"^네 (?!(?:시|시간|개|명|장|번|대|병|권|마리|군데|곳|가지|달|살|칸|줄|분|사람|쪽|판|통|자루|켤레|배|해)(?!\p{L}{3}))")]
+    private static partial Regex Four();
 
     /// <summary>"ill just send it": will, not sick.</summary>
     [GeneratedRegex(@"(?:(?<=^|[.,!?;] ?)ill|(?<![\p{L}\p{N}])ill(?= (?:just|be|do|send|ask|get|go|take|bring|call|check|make|look)\b))(?![\p{L}\p{N}'’])")]

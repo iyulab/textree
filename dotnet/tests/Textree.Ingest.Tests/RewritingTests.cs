@@ -286,7 +286,7 @@ public sealed class RewritingTests
     [InlineData("정원 모임 6월 4일", "저녁 9시쯤 끝", true)]
     // It closes something else, or there was no meeting.
     [InlineData("garden group 4 june, five of us", "closed the gate for good on 5 june, nobody uses it", false)]
-    [InlineData("the hose burst", "closed 20:50", false)]
+    [InlineData("garden group 4 june, five of us", "the pump man came, done by 9", false)]
     public async Task When_a_meeting_ended_stands_with_the_meeting(string first, string last, bool with)
     {
         using var s = Garden();
@@ -297,6 +297,71 @@ public sealed class RewritingTests
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
         Assert.Equal(with, s.Read("garden/watering.md").Contains(last[1..], StringComparison.Ordinal));
         Assert.Equal(!with, s.Read("garden/pump-care.md").Contains(last[1..], StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("the hose burst, 3 metres gone", "closed 20:50")]
+    [InlineData("the hose burst", "all done by half past nine")]
+    [InlineData("the hose burst, nobody noticed till sunday", "네 시 반에 끝")]
+    [InlineData("the new hose is longer, that is good on saturdays", "저녁 열한시쯤 끝남")]
+    public async Task When_something_ended_that_nobody_named_is_left_out_and_said(string first, string last)
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1], "document": "{{Shown(prompt, "garden/watering.md")}}"}, {"about": "pump", "lines": [2, 3], "document": "{{Shown(prompt, "garden/pump-care.md")}}"}]}"""
+            : prompt.Contains("torn from the line they belong to") || prompt.Contains("which of them a document says already") ? """{"lines": []}"""
+            : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T2"}, {"pieces": ["3a"], "to": "T2"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest($"{first}\nthe pump drips\n{last}\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Equal((3, last), (Assert.Single(result.Dropped!).Line, result.Dropped![0].Text));
+        Assert.Contains("he pump drips", s.Read("garden/pump-care.md"));
+    }
+
+    [Theory]
+    // Out of the line before it, but not out of the one after it, nor out of nowhere.
+    [InlineData("back bed drip lines", "Back bed drip lines: Leave them off till friday")]
+    [InlineData("ladder", "- Leave them off till friday")]
+    [InlineData("season", "- Leave them off till friday")]
+    public async Task What_stands_in_front_of_a_line_was_told_before_it(string about, string expected)
+    {
+        using var s = Garden();
+        var chat = Chat($$"""{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "about": "{{about}}", "to": "T1"}, {"pieces": ["3a"], "to": "T1"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("drip lines on the back bed\nleave them off till friday\nthe ladder is broken\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains(expected, s.Read("garden/watering.md"));
+    }
+
+    [Theory]
+    // It would say more than the lines do.
+    [InlineData("Rent increase", "rent-increase.md", "garden/rent.md", "# Rent\n")]
+    [InlineData("Yearly settlement", "yearly-settlement.md", "garden/the-rent-is-900-from.md", "# The rent is 900 from\n")]
+    [InlineData("Rent from May", "rent.md", "garden/rent.md", "# Rent from May\n")]
+    public async Task A_new_document_is_named_by_what_its_lines_say(string title, string name, string path, string heading)
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? """{"finished": false, "parts": [{"about": "the rent", "lines": [1], "document": "none"}]}"""
+            : ScriptedChat.AsksWhere(prompt) ? (prompt.Contains("You are in: the top folder") ? """{"choice":"garden"}""" : """{"choice":"here"}""")
+            : prompt.Contains("\"action\"") ? $$"""{"action":"new_document","name":"{{name}}","title":"{{title}}"}"""
+            : prompt.Contains("torn from the line they belong to") || prompt.Contains("which of them a document says already") ? """{"lines": []}"""
+            : """{"lines": [{"pieces": ["1a"], "to": "T1"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("the rent is 900 from may\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.StartsWith(heading, s.Read(path));
+    }
+
+    [Theory]
+    [InlineData("they want two as well", "garden/watering.md")]
+    [InlineData("그 사람들도 둘 달라고 함", "garden/watering.md")]
+    // It names the document it was sorted into.
+    [InlineData("it needs the pump first", "garden/pump-care.md")]
+    public async Task A_line_about_those_of_the_line_before_goes_with_it(string line, string where)
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1], "document": "{{Shown(prompt, "garden/watering.md")}}"}, {"about": "other", "lines": [2, 3], "document": "{{Shown(prompt, "garden/pump-care.md")}}"}]}"""
+            : prompt.Contains("torn from the line they belong to") || prompt.Contains("which of them a document says already") ? """{"lines": []}"""
+            : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T2"}, {"pieces": ["3a"], "to": "T2"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest($"the neighbours borrow the hose\n{line}\noil is nearly gone\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains(line[1..], s.Read(where));
     }
 
     [Theory]
@@ -502,7 +567,7 @@ public sealed class RewritingTests
             : prompt.Contains("\"action\"") ? $$"""{"action":"new_document","name":"{{name}}","title":"{{title}}"}"""
             : prompt.Contains("torn from the line they belong to") || prompt.Contains("which of them a document says already") ? """{"lines": []}"""
             : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
-        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("no. 2 leaks at the seal\nnobody has a spare seal\n"), Rewrite, Ct);
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("work log: pump no. 2 leaks at the seal\nnobody has a spare seal\n"), Rewrite, Ct);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
         Assert.StartsWith(heading, s.Read(path));
     }

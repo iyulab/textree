@@ -27,6 +27,11 @@ public sealed class CopyingTests
     [InlineData("i think its the CX9 lol", "", "I think its the CX9")]
     [InlineData("냉장고 9도야 ㅠㅠ", "", "냉장고 9도야")]
     [InlineData("not sure!! wants to measure it", "Brake rope", "Brake rope: Not sure! Wants to measure it")]
+    // Four, not yes; a well, and what is fine to do.
+    [InlineData("네 시 반에 다시 옴", "", "네 시 반에 다시 옴")]
+    [InlineData("네, 다시 옴", "", "다시 옴")]
+    [InlineData("well water is brown", "", "Well water is brown")]
+    [InlineData("ok to paint on friday", "", "Ok to paint on friday")]
     // A line that begins with the name does not say it twice.
     [InlineData("small delta goes up to 27.50", "Small delta price", "Small delta goes up to 27.50")]
     [InlineData("put a longer tail on no. 6", "Delta no. 6", "Delta no. 6: Put a longer tail on no. 6")]
