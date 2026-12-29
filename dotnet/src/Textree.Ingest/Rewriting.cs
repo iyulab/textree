@@ -316,6 +316,11 @@ public sealed partial class Ingester
                 first.Sort((a, b) => (a.Line, a.At).CompareTo((b.Line, b.At)));
             }
         }
+        if (Closing(lines) is { } end && made.FirstOrDefault(m => m.Pieces.Any(p => p.Line == lines[0].Number)).Pieces is { } head && !head.Any(p => p.Line == end) && pieces.Where(p => p.Line == end && Placed(p)).ToList() is { Count: > 0 } last)
+        {
+            made.ForEach(m => m.Pieces.RemoveAll(last.Contains));
+            head.AddRange(last);
+        }
         made.RemoveAll(m => m.Pieces.Count == 0);
         await LeaveKnownAsync();
         made = [.. made.OrderBy(m => m.Pieces[0].Line).ThenBy(m => m.Pieces[0].At)];
@@ -417,9 +422,12 @@ public sealed partial class Ingester
                 // The lines it names, and those it should have named.
                 var there = Numbers(o["old"]).Where(at => at >= 1 && at <= all.Length && all[at - 1].Trim().Length > 0).Union(old.Select(l => l.At)).ToList();
                 var said = Copying.Starts(string.Join('\n', there.Select(at => all[at - 1])));
-                if (Numbers(o["old"]).Count > 0 && Nothing(Text(o["new"]), said, m.Pieces) && Covers(there.Select(at => all[at - 1]), m.Pieces) && made.Remove(m))
+                if (Numbers(o["old"]).Count > 0 && Nothing(Text(o["new"]), said, m.Pieces) && Covers(there.Select(at => all[at - 1]), m.Pieces) && !m.Pieces.Any(p => Foreign(p, said)) && made.Remove(m))
                 {
-                    known.AddRange(m.Pieces.Select(p => (p, doc.Path, old[0].Text)));
+                    // Each is told with the line that has most of it, of those the model named first.
+                    known.AddRange(m.Pieces.Select(p => (p, doc.Path, Nearest(p))));
+                    string Nearest(Copying.Piece p) => Copying.Starts(Copying.Clean(p.Text)) is var words
+                        ? there.Select(at => all[at - 1].Trim()).MaxBy(l => Copying.Starts(l).Count(words.Contains))! : "";
                 }
             }
         }
@@ -449,6 +457,9 @@ public sealed partial class Ingester
         // One word the old lines do not have is another word for theirs, when they have nearly all the others and it is no "not".
         static bool Nothing(string news, List<string> said, List<Copying.Piece> own) => Copying.Starts(news).Where(w => !said.Contains(w)).ToList() is var unheard
             && (unheard.Count == 0 || (unheard.Count == 1 && !Limits().IsMatch(news) && Copying.Starts(string.Join(' ', own.Select(p => Copying.Clean(p.Text)))) is var all && all.Count(w => !said.Contains(w)) * 5 <= all.Count));
+
+        // A whole sentence the old lines have next to nothing of was not said by them, whatever the model finds.
+        static bool Foreign(Copying.Piece piece, List<string> said) => Copying.Starts(Copying.Clean(piece.Text)) is { Count: >= 5 } words && words.Count(said.Contains) * 5 <= words.Count;
 
         // Lines that were sorted into different documents do not become one.
         List<List<Copying.Piece>> ByHome(JsonObject o, List<Copying.Piece> line)
@@ -839,7 +850,24 @@ public sealed partial class Ingester
                     parts.RemoveAll(p => p.Lines.Count == 0);
                     parts.Add(new Part(Clip(l.Text.Trim(), 80), null, [l.Number]));
                 }
+                Unshift(lines, parts);
+                // A word or two that nothing stands with ("cold feet") make no document.
+                for (var i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i] is { Document: null, Lines: [var only] } p && parts.Count > 1 && Copying.Says(lines.First(l => l.Number == only).Text) < 3)
+                    {
+                        parts[i] = p with { Talk = true };
+                    }
+                }
                 await StayAsync(h, request, lines, parts, around, trace, ct);
+                WithBefore(h, lines, parts);
+                if (Closing(lines) is { } end)
+                {
+                    // When it ended is said of the meeting the first line tells of, not of what was talked about last.
+                    parts.ForEach(p => p.Lines.Remove(end));
+                    parts.RemoveAll(p => p.Lines.Count == 0);
+                    parts.First(p => p.Lines.Contains(lines[0].Number)).Lines.Add(end);
+                }
                 around.Talk.UnionWith(parts.Where(p => p.Talk).SelectMany(p => p.Lines).Except(parts.Where(p => !p.Talk).SelectMany(p => p.Lines)));
                 return Settled(parts);
             }
@@ -876,6 +904,16 @@ public sealed partial class Ingester
         return whole;
     }
 
+    /// <summary>The last line of minutes when it only says when they ended ("closed 20:50", «끝 9시»); null for any other note.</summary>
+    private static int? Closing(List<NoteLine> lines) =>
+        lines.Count > 2 && Ended().IsMatch(lines[^1].Text) && Copying.Says(lines[^1].Text) <= 4 && (lines[0].Text.Any(char.IsDigit) || Meeting().IsMatch(lines[0].Text)) ? lines[^1].Number : null;
+
+    [GeneratedRegex(@"^\W*(?:(?:we |all )?(?:closed|ended|end|finished|done|over|adjourned|wrapped up)\b.*\d|(?:끝|마침|종료|폐회|산회|해산).*\d|.*\d\S*(?: \S+)? ?(?:끝|마침|종료|폐회|산회|해산)\S{0,2}\W*$)", RegexOptions.IgnoreCase)]
+    private static partial Regex Ended();
+
+    [GeneratedRegex(@"\b(?:meeting|mtg|minutes|committee|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun)(?:day)?\b|회의|모임|요일", RegexOptions.IgnoreCase)]
+    private static partial Regex Meeting();
+
     /// <summary>The line of the note that another one is set in under, by its indent or an arrow; null for one that is not.</summary>
     private static int? Under(List<NoteLine> lines, int number)
     {
@@ -892,9 +930,23 @@ public sealed partial class Ingester
     {
         var there = around.Calls.Select(c => (c.Line, around.Links[c.Link].Path, around.Links[c.Link].Name)).Where(c => parts.Any(p => p.Document == c.Path && p.Lines.Contains(c.Line)))
             .Select(c => (c.Line, Path: (string?)c.Path, c.Name)).ToList();
-        there.AddRange(parts.Where(p => !p.Talk && p.Lines.Count == 1 && there.All(c => c.Line != p.Lines[0]) && lines.First(l => l.Number == p.Lines[0]) is var l && (p.Document is null || Copying.Says(l.Text) < 6))
+        there.AddRange(parts.Where(p => !p.Talk && p.Lines.Count == 1 && there.All(c => c.Line != p.Lines[0]) && lines.First(l => l.Number == p.Lines[0]) is var l && Copying.Says(l.Text) < (p.Document is null ? 9 : 6))
             .Select(p => (p.Lines[0], p.Document, "")));
-        there.RemoveAll(c => Under(lines, c.Line) is not null);
+        // In a chat what is said next is mostly said to what was said before: a line that was sorted away from it is asked about too.
+        var said = Copying.Cut(lines.Select(l => (l.Number, l.Text))).Where(p => p.Speaker.Length > 0).Select(p => p.Line).ToHashSet();
+        foreach (var part in parts.Where(p => !p.Talk))
+        {
+            var strayed = false;
+            foreach (var (before, l) in lines.Zip(lines.Skip(1)))
+            {
+                strayed = part.Lines.Contains(l.Number) && (strayed || !part.Lines.Contains(before.Number) || parts.Any(p => p != part && !p.Talk && p.Lines.Contains(before.Number)));
+                if (strayed && said.Contains(l.Number) && there.All(c => c.Line != l.Number) && parts.Count(p => p.Lines.Contains(l.Number)) == 1)
+                {
+                    there.Add((l.Number, part.Document, ""));
+                }
+            }
+        }
+        there.RemoveAll(c => Under(lines, c.Line) is not null || c.Line == Closing(lines));
         if (there.Count == 0 || parts.Count(p => !p.Talk) < 2)
         {
             return;
@@ -929,7 +981,7 @@ public sealed partial class Ingester
             return;
         }
         trace.Steps.Add(new TraceStep(0, "", there.Select(c => c.Path ?? "").Distinct().ToList(), answer.ToJsonString(Plain_), null));
-        foreach (var o in Items(answer, "lines"))
+        foreach (var o in Items(answer, "lines").OrderBy(o => Numbers(JsonValue.Create(Text(o["line"]).TrimStart('C', 'c'))).FirstOrDefault() is var c && c >= 1 && c <= there.Count ? there[c - 1].Line : 0).ToList())
         {
             if (Regex.Match(Text(o["line"]), @"^C(\d{1,4})\b", RegexOptions.IgnoreCase) is not { Success: true } m
                 || int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is not (>= 1 and var k) || k > there.Count)
@@ -940,6 +992,7 @@ public sealed partial class Ingester
             var unclear = o["clear"] is not null && !Truth(o["clear"]);
             var over = Numbers(o["goes_on"]).FirstOrDefault();
             var words = lines.First(l => l.Number == line).Text;
+            unclear |= said.Contains(line) && Pointing().IsMatch(Copying.Clean(words[(words.IndexOf(": ", StringComparison.Ordinal) + 1)..]));
             // A line that has the name only as a word of its own ("the cleaner comes on mondays now") tells of the thing itself.
             var torn = name.Length == 0 ? unclear
                 : o.ContainsKey("news") && Text(o["news"]).Trim().Length == 0 && (Refers(words, name) ? over != line || !words.Any(char.IsDigit) : unclear && !words.Any(char.IsDigit));
@@ -949,7 +1002,7 @@ public sealed partial class Ingester
                 over = lines.LastOrDefault(l => l.Number < line)?.Number ?? 0;
             }
             // What a line goes on about is near it, and mostly before it.
-            var near = Math.Abs(lines.FindIndex(l => l.Number == over) - lines.FindIndex(l => l.Number == line)) <= (name.Length > 0 ? 3 : 2) && (name.Length > 0 || over < line);
+            var near = Math.Abs(lines.FindIndex(l => l.Number == over) - lines.FindIndex(l => l.Number == line)) <= (name.Length > 0 || said.Contains(line) ? 3 : 2) && (name.Length > 0 || over < line);
             var home = parts.FirstOrDefault(p => !p.Talk && (p.Document != path || path is null) && over > 0 && near && over != line && p.Lines.Contains(over) && !p.Lines.Contains(line));
             if (!torn || home is null)
             {
@@ -960,6 +1013,58 @@ public sealed partial class Ingester
             home.Lines.Sort();
             parts.RemoveAll(p => p.Lines.Count == 0);
         }
+    }
+
+    /// <summary>
+    /// A model that counts lines is now and then off by one: the part "beard oil" begins a line after the one that tells of the
+    /// oil. A line at the edge of a part that has a word of the next part's name and none of its own part's goes over to it.
+    /// </summary>
+    private static void Unshift(List<NoteLine> lines, List<Part> parts)
+    {
+        foreach (var (l, at) in lines.Select((l, i) => (l, i)))
+        {
+            if (parts.Where(p => p.Lines.Contains(l.Number)).ToList() is not [{ Talk: false, Lines.Count: > 1 } own])
+            {
+                continue;
+            }
+            // Every note has days and weeks.
+            var words = Copying.Starts(Days().Replace(l.Text, " "));
+            var next = new[] { at + 1, at - 1 }.Where(i => i >= 0 && i < lines.Count).Select(i => parts.FirstOrDefault(p => p != own && !p.Talk && p.Lines.Contains(lines[i].Number) && !own.Lines.Contains(lines[i].Number)))
+                .FirstOrDefault(p => p is not null && Copying.Starts(p.About).Any(words.Contains));
+            var named = Copying.Starts(own.About);
+            if (next is not null && !named.Any(words.Contains) && lines.Any(x => x != l && own.Lines.Contains(x.Number) && Copying.Starts(x.Text).Any(named.Contains)))
+            {
+                own.Lines.Remove(l.Number);
+                next.Lines.Add(l.Number);
+                next.Lines.Sort();
+            }
+        }
+    }
+
+    /// <summary>
+    /// A short line of a chat that has nothing of the document it was sorted into, nor of what else goes there ("fine, but not
+    /// in the window"), was said to the line before it, and goes where that one goes.
+    /// </summary>
+    private static void WithBefore(Hierarchy h, List<NoteLine> lines, List<Part> parts)
+    {
+        var said = Copying.Cut(lines.Select(l => (l.Number, l.Text))).Where(p => p.Speaker.Length > 0).Select(p => p.Line).ToHashSet();
+        foreach (var (before, l) in lines.Zip(lines.Skip(1)))
+        {
+            var text = l.Text[(l.Text.IndexOf(": ", StringComparison.Ordinal) + 1)..].Trim();
+            if (!said.Contains(l.Number) || !said.Contains(before.Number) || Copying.Says(text) > 10 || text.Any(char.IsDigit) || parts.Where(p => p.Lines.Contains(l.Number)).ToList() is not [{ Talk: false } own])
+            {
+                continue;
+            }
+            var words = Copying.Starts(Copying.Clean(text));
+            var there = Copying.Starts(string.Join('\n', lines.Where(x => x != l && own.Lines.Contains(x.Number) && x.Number != before.Number && x.Number < l.Number).Select(x => x.Text)) + "\n" + (own.Document is { } path ? path + "\n" + h.Document(path)!.Text : ""));
+            if (!words.Any(there.Contains) && parts.FirstOrDefault(p => p != own && !p.Talk && p.Document != own.Document && p.Lines.Contains(before.Number)) is { } home)
+            {
+                own.Lines.Remove(l.Number);
+                home.Lines.Add(l.Number);
+                home.Lines.Sort();
+            }
+        }
+        parts.RemoveAll(p => p.Lines.Count == 0);
     }
 
     /// <summary>Whether a line speaks of a document as something to follow or to look into, not of the thing it is named after.</summary>
@@ -1145,6 +1250,13 @@ public sealed partial class Ingester
 
     [GeneratedRegex(@"[\p{L}\p{N}]+(?:[.,:'’][\p{L}\p{N}]+)*")]
     private static partial Regex Token();
+
+    [GeneratedRegex(@"\b(?:day|week|month|year|time|today|tomorrow|yesterday|new|first|last|next)s?\b|오늘|내일|어제|이번|다음|지난", RegexOptions.IgnoreCase)]
+    private static partial Regex Days();
+
+    /// <summary>What a sentence opens with when it tells of somebody or something named before it.</summary>
+    [GeneratedRegex(@"^(?:they|he|she|it|them|those|these)(?:'\w+)?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Pointing();
 
     [GeneratedRegex(@"^\W*(?:[\w'’]+ ){1,2}(?:it|them|that one|this one)\b|^\W*(?:그건|그거|그것|그게|이건|이거)", RegexOptions.IgnoreCase)]
     private static partial Regex Leaning();
