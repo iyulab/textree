@@ -12,8 +12,9 @@ public sealed record IngestRequest(string Text, string? Title = null, string? So
 /// <summary>How to ingest.</summary>
 /// <param name="MaxRepairs">How many times a refused plan is made again before giving up.</param>
 /// <param name="MaxDepth">How many folders deep the walk goes at most.</param>
-/// <param name="Rewrite">Say what a note in haste, a chat or minutes tell in lines of the folder's own kind, each where it belongs,
-/// instead of putting the text in as it is. A text that already reads like a document keeps its words. Off by default.</param>
+/// <param name="Rewrite">Put a note in haste, a chat or minutes in piece by piece, each line where it belongs and in the text's own words,
+/// instead of as one block. A line is worded anew only when the text is in another language than the documents. A text that already
+/// reads like a document goes in as it is. Off by default.</param>
 public sealed record IngestOptions(int MaxRepairs = 3, int MaxDepth = 8, bool Rewrite = false);
 
 /// <summary>Where one piece of the text goes.</summary>
@@ -57,7 +58,7 @@ public sealed class IngestResult
     [JsonPropertyName("already"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AlreadyThere>? Already { get; init; }
 
-    /// <summary>With <see cref="IngestOptions.Rewrite"/>: lines put in word for word, because the model's version of them could not be used.</summary>
+    /// <summary>With <see cref="IngestOptions.Rewrite"/>: lines put in word for word, because the model gave them no place or its version could not be used.</summary>
     [JsonPropertyName("verbatim"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Verbatim>? Verbatim { get; init; }
 

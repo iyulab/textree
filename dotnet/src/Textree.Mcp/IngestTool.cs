@@ -17,7 +17,7 @@ internal sealed class IngestTool(Ingester ingester, Plans plans)
         [Description("The new text, in Markdown.")] string text,
         [Description("A title for the text, when it has none of its own.")] string? title = null,
         [Description("Where the text came from (not written into the folder).")] string? source = null,
-        [Description("Say what a hasty note, a chat or minutes tell in lines of the documents' own kind, instead of adding the text as it is. The answer then also has compared (what of the text may be missing or added, as in plan_changes), dropped (lines left out, with why), already (lines a document has), verbatim (lines put in word for word) and stands_beside (old lines that a new one says otherwise; both stay). Tell the user of dropped, verbatim and stands_beside. A text that is written out goes in as it is either way.")] bool rewrite = false,
+        [Description("Put a hasty note, a chat or minutes in piece by piece, each line where it belongs and in the text's own words, instead of adding the text as one block. The answer then also has compared (what of the text may be missing or added, as in plan_changes), dropped (lines left out, with why), already (lines a document has), verbatim (lines put in word for word) and stands_beside (old lines that a new one says otherwise; both stay). Tell the user of dropped, verbatim and stands_beside. A text that is written out goes in as it is either way.")] bool rewrite = false,
         CancellationToken cancellationToken = default)
     {
         var result = await ingester.IngestAsync(new IngestRequest(text, title, source), new IngestOptions { Rewrite = rewrite }, cancellationToken);

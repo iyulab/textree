@@ -26,8 +26,9 @@ if (result.Outcome == "planned")
 
 `Outcome` is `planned`, `empty` (the folder already holds the text) or `failed` (`Violations` says why).
 
-The text goes in as it is. With `new IngestOptions { Rewrite = true }` a hasty note, a chat or minutes are written anew in lines
-of the documents' own kind; no line that is there changes. Show the user what the result then also says: `Dropped` (left out, with
+The text goes in as it is. With `new IngestOptions { Rewrite = true }` a hasty note, a chat or minutes go in piece by
+piece: each line where it belongs, in the text's own words, with the name of what it is about in front when the piece does not say it.
+Only a text in another language than the documents is worded anew. No line that is there changes. Show the user what the result then also says: `Dropped` (left out, with
 why), `Verbatim` (put in word for word), `StandsBeside` (an old line that a new one says otherwise) and `Compared` (words of the text
 that are nowhere in what is written, and the other way round — words, not meaning).
 

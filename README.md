@@ -65,7 +65,7 @@ As a client entry: `{"command": "dotnet", "args": ["<path>/Textree.Mcp.Server.dl
 | `plan_changes` | plans several writes as one change; given the text they file (`source`), it says which of its sentences are missing, what was added and where each went |
 | `move`, `delete`, `split`, `merge`, `add_document`, `replace_document`, `edit_section` | plan one change |
 | `apply_plan` | the only tool that writes: it takes a plan by its `plan_id` (or the plan unchanged), and refuses it if it was edited or the folder changed since |
-| `ingest` | listed only when a language model is given at start: that model finds where new text belongs, and the tool returns a plan (`{outcome, placement, plan}`) — the one tool that calls out. With `rewrite`, a hasty note is written anew in lines of the documents' own kind |
+| `ingest` | listed only when a language model is given at start: that model finds where new text belongs, and the tool returns a plan (`{outcome, placement, plan}`) — the one tool that calls out. With `rewrite`, a hasty note goes in piece by piece, each line where it belongs, in the note's own words |
 
 **Textree has no model of its own; attach one.** An agent is already a model: it reads with the tools above, decides,
 and has its plan checked. [`skills/textree/SKILL.md`](skills/textree/SKILL.md) tells it how, as an
@@ -102,8 +102,8 @@ itself, a model answer naming something it was not shown is not used, paragraphs
 added again, instructions inside the text are treated as text, and a plan the checks refuse is repaired or the
 outcome is a failure with the reasons. Its quality is measured, not claimed: `dotnet/src/Textree.Eval` runs the
 written cases in `tests/data/ingest` and reports the checks and where each text went.
-With `Rewrite`, a hasty note, a chat or minutes are written anew: the model words the lines, the code puts them between those that are there,
-and the result says what was left out and why, what went in word for word, and what the comparison of words still finds.
+With `Rewrite`, a hasty note, a chat or minutes go in piece by piece: the model sorts the pieces and names what each line is about, the code
+writes the lines in the text's own words between those that are there (in another language than the documents' the model words them), and the result says what was left out and why, what went in word for word, and what the comparison of words still finds.
 
 **How well an agent does with the tools** (Claude Haiku 5.5, all 16 tools on, December 2026, commit `c4b051e`; 95% intervals over the cases):
 
