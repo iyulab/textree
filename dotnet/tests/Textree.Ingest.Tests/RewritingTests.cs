@@ -124,6 +124,8 @@ public sealed class RewritingTests
     // Jottings start small, each a line of its own.
     [InlineData("the phone and the tablet both renamed the same photo at once and now there are two of them\nlibrary is full\n", 2)]
     [InlineData("The phone broke\nlibrary is full\n", 2)]
+    // A name in front, no full stop at the end.
+    [InlineData("Cliff Bay 7 april, two hours after the storm, eleven pieces, the best one is 43 mm across\nlooked it up in the guide\n", 2)]
     public async Task A_sentence_broken_to_fit_a_width_is_one_line(string note, int count)
     {
         using var s = Garden();

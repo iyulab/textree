@@ -848,24 +848,30 @@ public sealed partial class Ingester
     }
 
     /// <summary>
-    /// The lines that say something, with a sentence that was only broken to fit a width put together again: a long line that
-    /// starts as a sentence and does not end, and goes on in small letters.
+    /// The lines that say something, with a paragraph that was only broken to fit a width put together again: long lines that do
+    /// not end, each going on in small letters, from a capital to a full stop. In a list or a chat no line is like that.
     /// </summary>
     private static List<NoteLine> Unwrapped(List<NoteLine> lines)
     {
         var whole = new List<NoteLine>();
-        var last = 0;
-        foreach (var l in lines.Where(l => l.Text.Trim().Length > 0))
+        for (var i = 0; i < lines.Count; i++)
         {
-            if (whole.Count > 0 && l.Number == last + 1 && char.IsLower(l.Text[0]) && lines[last - 1].Text.TrimEnd() is { Length: >= 60 } before && char.IsUpper(whole[^1].Text[0]) && (char.IsLetterOrDigit(before[^1]) || before[^1] == ','))
+            var end = i;
+            while (end < lines.Count && lines[end].Text.Trim().Length > 0)
             {
-                whole[^1] = whole[^1] with { Text = whole[^1].Text.TrimEnd() + " " + l.Text };
+                end++;
+            }
+            var own = lines[i..end];
+            if (own.Count > 1 && char.IsUpper(own[0].Text[0]) && own[^1].Text.TrimEnd()[^1] is '.' or '!' or '?' && own.Skip(1).All(l => char.IsLower(l.Text[0]))
+                && own.SkipLast(1).All(l => l.Text.TrimEnd() is { Length: >= 60 } t && t[^1] is not ('.' or '!' or '?' or ':' or ';')))
+            {
+                whole.Add(own[0] with { Text = string.Join(' ', own.Select(l => l.Text.TrimEnd())) });
             }
             else
             {
-                whole.Add(l);
+                whole.AddRange(own);
             }
-            last = l.Number;
+            i = end;
         }
         return whole;
     }
