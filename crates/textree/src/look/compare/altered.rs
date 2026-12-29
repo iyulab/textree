@@ -118,7 +118,8 @@ fn is_unasked(row: &Row, now: &Row, lost: &[&str], got: &[&str], source: &str) -
     let weighty = |w: &&String| !is_light_english(w) && !is_light_korean(w);
     let words: Vec<_> = row.words.iter().filter(weighty).collect();
     let told = words.iter().filter(|w| is_told(w, source)).count();
-    (told as f64) < ABOUT * words.len() as f64
+    // One of words that say little, as `What is it like?`, is about nothing in the text.
+    words.is_empty() || (told as f64) < ABOUT * words.len() as f64
 }
 
 /// The lines of a text in the form they are compared in.

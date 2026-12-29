@@ -27,7 +27,8 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   list in YAML and is not a link. A folder that has such links may show broken ones that went unseen before.
 
 - `plan_changes`, `add_document`, `replace_document` and `edit_section` take the text that is filed as `source`. The plan then has
-  `compared`: the sentences of the text that are missing from what is written (`missing`), the written ones that the text does not have
+  `compared`: the sentences of the text that are missing from what is written (`missing`, with `clause` when only that part of a
+  sentence is: `until then`, `because it leaks`), the written ones that the text does not have
   (`added`), the sentences of the folder that the plan takes away and nothing it writes takes up (`gone`, left out when there are
   none), its lines that change in a word or a sign though the text says nothing of it, as happens when a section is written again
   for one new line (`altered`, left out when there are none), the sentences written into a document that has a line saying the same

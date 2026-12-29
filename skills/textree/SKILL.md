@@ -75,7 +75,8 @@ Look for such lines before you plan anything, and set them aside:
    it in `source`. Then look at the plan (a large one comes without its texts; `left_out` says so): `new_broken` should be empty,
    and only the documents you meant should change.
 6. Go through `compared`. For each sentence in `missing`: is the fact in what you wrote, in other words? If not, add it, or have
-   a reason to leave it out. For each in `added`: which words of the text say this? If none do, take it out, a date above all.
+   a reason to leave it out. One with a `clause` is there without that part: "until then", "because it leaks". Write the part
+   where the sentence went. For each in `added`: which words of the text say this? If none do, take it out, a date above all.
    `gone` are lines of the folder that nothing you write takes up: only news in the text that ends one is a reason to let it go
    ("the shed is sold" ends "the shed is full"); a wish to have the document shorter or empty is not. Write the others back.
    `altered` are lines of the folder that changed while you wrote a section again: write each as it was, sign for sign, unless

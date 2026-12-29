@@ -5,12 +5,13 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::super::words::is_paired;
+use super::clauses::{clauses, Clause};
 use super::light::{is_light_english, is_light_korean, is_particle, one_syllable};
 use crate::path::nfc;
 
 /// What a word is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Kind {
+pub(super) enum Kind {
     /// A number, or a day of the week or a month.
     Number,
     /// Letters of a script that is written with spaces between words.
@@ -20,17 +21,19 @@ enum Kind {
 }
 
 #[derive(Clone, Debug)]
-struct Word {
-    kind: Kind,
+pub(super) struct Word {
+    pub kind: Kind,
     /// Folded, without a common ending.
     form: String,
-    raw: String,
+    pub raw: String,
     /// Says nothing by itself (`the`, `그리고`).
     light: bool,
     /// Written as a name: in quotes, with a capital inside a sentence, or as a linked document.
-    name: bool,
+    pub name: bool,
     /// Which part of its sentence it is in, between commas and the like.
-    part: usize,
+    pub part: usize,
+    /// Where it starts and ends, in characters.
+    at: (usize, usize),
 }
 
 /// A sentence, or a line that has no full sentence.
@@ -87,6 +90,10 @@ pub(super) struct Gaps {
 const KEPT: f64 = 0.41;
 /// A line is told as the place of a sentence when it has at least this part of what the sentence says.
 const SURE: f64 = 0.34;
+/// By how many of its words a clause is told.
+const TOLD_BY: usize = 4;
+/// The same where the mark is at the end, as in Korean: what stands before may belong to the rest.
+const TOLD_BY_ITS_END: usize = 2;
 /// Fewer words than this say too little, unless one is a number, a date or a name.
 const FEW: usize = 3;
 
@@ -110,6 +117,15 @@ impl Gaps {
         // One word of three may be there by chance.
         let thin = self.own <= 1 && self.open >= 2 && self.counted == FEW;
         !self.quiet && (self.is_gap() || thin || self.parts.iter().any(gone))
+    }
+
+    /// The one part of a sentence that is not there, when the others are.
+    pub fn lost_part(&self) -> Option<usize> {
+        let gone = |p: &Part| p.own == 0 && p.open >= 1 && p.counted >= 2;
+        let mut all = (0..self.parts.len()).filter(|i| gone(&self.parts[*i]));
+        let one = all.next().filter(|_| all.next().is_none())?;
+        let rest = |i: usize, p: &Part| i == one || p.counted == 0 || p.own > 0 && p.open <= p.own;
+        (self.own > 0 && self.parts.iter().enumerate().all(|(i, p)| rest(i, p))).then_some(one)
     }
 
     /// Whether a written sentence says something the text does not.
@@ -210,6 +226,120 @@ impl Unit {
             && !self.heading
             && !self.only_links
             && self.is_there(with_header)
+    }
+
+    /// The parts of it that say when it holds, or why.
+    pub fn clauses(&self) -> Vec<Clause> {
+        if self.heading || self.only_links {
+            return Vec::new();
+        }
+        // Who says it is not what is said.
+        let label = self
+            .text
+            .split_once(':')
+            .filter(|(l, rest)| rest.starts_with(' ') && l.split_whitespace().count() <= 2)
+            .map_or(0, |(l, _)| words_of(l).words.len());
+        let text: Vec<char> = nfc(&self.text).chars().collect();
+        let mut dashes = 0;
+        let mut last = 0;
+        let parts: Vec<usize> = self
+            .words
+            .iter()
+            .map(|w| {
+                // `on leaving - 2 are missing`, `비 오면 → 다음 주`
+                let gap = &text[last.min(w.at.0)..w.at.0];
+                dashes += usize::from(
+                    gap.iter().any(|c| matches!(c, '→' | '=' | ':'))
+                        || gap.windows(2).any(|g| g == [' ', '-']),
+                );
+                last = w.at.1;
+                w.part + dashes
+            })
+            .collect();
+        clauses(&self.words, &parts, label)
+    }
+
+    /// One of its parts as it is written, without the mark it starts with.
+    pub fn text_of_part(&self, part: usize) -> String {
+        let of = || self.words.iter().filter(|w| w.part == part);
+        let (Some(first), Some(last)) = (of().next(), of().next_back()) else {
+            return String::new();
+        };
+        let (from, to) = (first.at.0, last.at.1);
+        nfc(&self.text).chars().skip(from).take(to - from).collect()
+    }
+
+    /// A clause as it is written.
+    pub fn text_of(&self, clause: &Clause) -> String {
+        let Some(last) = clause.to.checked_sub(1) else {
+            return String::new();
+        };
+        let (from, to) = (self.words[clause.from].at.0, self.words[last].at.1);
+        nfc(&self.text).chars().skip(from).take(to - from).collect()
+    }
+
+    /// Which of the words that a clause is told by are in a pool, and how many there are. In Korean the
+    /// clause ends with what marks it, and may start with what belongs to the rest.
+    pub fn trimmed(&self, clause: &Clause, pool: &Pool) -> Clause {
+        let mut out = *clause;
+        let there = |w: &Word| w.light || pool.has(w) || pool.has_number(&w.form);
+        while out.from < clause.mark.0 && there(&self.words[out.from]) {
+            out.from += 1;
+        }
+        // Nothing of it is missing but what marks it.
+        if out.from == clause.mark.0
+            && clause.mark.0 > clause.from
+            && clause.to - clause.mark.0 == 1
+        {
+            let mark = &self.words[clause.mark.0];
+            if mark.light {
+                return *clause;
+            }
+        }
+        out
+    }
+
+    pub fn found_of(&self, clause: &Clause, pool: &Pool) -> (usize, usize) {
+        let own: Vec<&Word> = self.words[clause.from..clause.to]
+            .iter()
+            .filter(|w| !w.light)
+            .collect();
+        let back = clause.mark.0 > clause.from;
+        let k = TOLD_BY_ITS_END;
+        let near = if back {
+            &own[own.len().saturating_sub(k)..]
+        } else {
+            &own[..own.len().min(TOLD_BY)]
+        };
+        let has = |w: &&&Word| pool.has(w) || w.kind == Kind::Paired && pool.has_number(&w.form);
+        // A day or an hour that is not there is not said in another way.
+        if near.iter().any(|w| w.kind == Kind::Number && !pool.has(w)) {
+            return (0, near.len());
+        }
+        (near.iter().filter(has).count(), near.len())
+    }
+
+    /// Whether a clause ends with what marks it and that word is not in a pool.
+    pub fn ends_open(&self, clause: &Clause, pool: &Pool) -> bool {
+        let last = &self.words[clause.mark.0];
+        clause.mark.0 > clause.from && !last.light && !pool.has(last)
+    }
+
+    /// The words of a clause that are not in a pool.
+    pub fn open_of(&self, clause: &Clause, pool: &Pool) -> Vec<String> {
+        self.words[clause.from..clause.to]
+            .iter()
+            .filter(|w| !w.light && !pool.has(w))
+            .map(|w| w.raw.clone())
+            .collect()
+    }
+
+    /// How many words it has that say something and are not in a pool.
+    pub fn own_words(&self, pool: &Pool) -> usize {
+        self.words
+            .iter()
+            .filter(|w| !w.light && !pool.has(w))
+            .count()
     }
 
     /// Whether it is a list of links, also one that ends in `and [[d]]`.
@@ -1316,6 +1446,7 @@ fn words_of(sentence: &str) -> Words {
             let mut w = word(Kind::Number, sum.to_string(), false);
             w.raw = chars[start..i].iter().collect();
             w.part = part;
+            w.at = (start, i);
             out.push(w);
             continue;
         }
@@ -1324,6 +1455,7 @@ fn words_of(sentence: &str) -> Words {
             && ENDS.iter().any(|e| raw.ends_with(e));
         let mut w = word(kind, raw, opening && !mixed);
         w.part = part;
+        w.at = (start, i);
         // 6개월, 95분인데: what is counted, joined to its number.
         let joined = start > 0 && (chars[start - 1].is_ascii_digit() || start == counted);
         if kind == Kind::Paired && joined && !w.name {
@@ -1382,6 +1514,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                 light: false,
                 name: false,
                 part: 0,
+                at: (0, 0),
             }
         }
         Kind::Letters => {
@@ -1394,6 +1527,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                     light: false,
                     name: false,
                     part: 0,
+                    at: (0, 0),
                 };
             }
             let light = is_light_english(&form) || form.chars().count() < 2;
@@ -1403,6 +1537,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                 light,
                 name: !light && capital && !opening,
                 part: 0,
+                at: (0, 0),
                 form,
                 raw,
             }
@@ -1417,6 +1552,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                     light: false,
                     name: false,
                     part: 0,
+                    at: (0, 0),
                 };
             }
             // 민수 씨, 민수씨한테: the name is what comes before.
@@ -1430,6 +1566,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
                 light: called.is_none() && is_light_korean(&raw),
                 name: called.is_some(),
                 part: 0,
+                at: (0, 0),
                 form,
                 raw,
             }

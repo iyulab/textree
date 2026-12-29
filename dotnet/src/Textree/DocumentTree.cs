@@ -67,7 +67,7 @@ public abstract class DocumentTree
         Call("prepare", new JsonObject { ["text"] = text, ["max_tokens"] = maxTokens });
 
     /// <summary>
-    /// Holds a text against a plan that files it: <c>missing</c>, its sentences that the plan does not write and no document
+    /// Holds a text against a plan that files it: <c>missing</c>, its sentences (or with <c>clause</c> that part of one) that the plan does not write and no document
     /// has; <c>added</c>, the sentences the plan writes that the text does not have; <c>gone</c>, those of the folder that
     /// nothing written takes up, when there are any; <c>altered</c>, lines of the folder that change in a word or a sign though the
     /// text says nothing of it, when there are any; <c>again</c>, what is written into a document that

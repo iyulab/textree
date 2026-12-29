@@ -19,17 +19,22 @@ use crate::{ChangeSet, NodeKind, Snapshot};
 
 mod again;
 mod altered;
+mod clauses;
 mod light;
 mod wording;
 
+use clauses::Why;
 use wording::{Line, Pool, Unit};
 
-/// A sentence of the text that was not found in what is planned.
+/// A sentence of the text that was not found in what is planned, or a part of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Missing {
     /// Its line in the text.
     pub line: usize,
     pub text: String,
+    /// When only this part of it was not found: what says when the rest holds, or why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clause: Option<String>,
     /// Its words that were not found.
     pub only: Vec<String>,
 }
@@ -163,8 +168,17 @@ pub struct Compared {
 /// A sentence with something missing is placed where this part of it is.
 const MOST: f64 = 0.5;
 
+/// A sentence that no line has most of may still have become the line that has at least this much of it.
+const LIKELY: f64 = 0.2;
+/// Up to so many words that the text does not have, a line says nothing of the text in another way.
+const FEW: usize = 2;
+
 const NOTE: &str =
     "Words are compared, not meaning: a claim changed in the same words is not seen here.";
+/// What to do about sentences that are there without a part of them.
+const NOTE_CLAUSE: &str =
+    " missing with clause: the sentence is there, but not this part of it, which may say when it holds or why. \
+     Without it a rule for a while reads as one for good: write the part where the sentence went.";
 /// What to do about names without a link, for they are easily passed over.
 const NOTE_LINKS: &str =
     " unlinked: where the text sends the reader to that document, what you write needs the link; \
@@ -206,30 +220,41 @@ pub fn compare(
     let new = Pool::of(written.new.iter().map(|n| &n.unit));
     let of_each = pools(written.new.iter().map(|n| &n.unit));
 
+    let mut without: Vec<(usize, Missing)> = Vec::new();
     let mut placed: Vec<Option<(String, usize, bool)>> = Vec::with_capacity(given.len());
     let mut missing: Vec<(usize, Vec<String>)> = Vec::new();
     let mut gaps = Vec::with_capacity(given.len());
+    let mut likely: Vec<Option<(f64, usize)>> = Vec::new();
     for unit in &given {
         let best = written
             .new
             .iter()
             .zip(&of_each)
-            .map(|(n, pool)| (wording::overlap(unit, &n.unit, pool), n))
-            .filter(|(score, _)| *score > 0.0)
-            .fold(None, |best: Option<(f64, &New)>, x| match best {
-                Some(b) if b.0 >= x.0 => Some(b),
-                _ => Some(x),
+            .map(|(n, pool)| wording::overlap(unit, &n.unit, pool))
+            .enumerate()
+            .filter(|(_, score)| *score > 0.0)
+            .fold(None, |best: Option<(f64, usize)>, (i, score)| match best {
+                Some(b) if b.0 >= score => Some(b),
+                _ => Some((score, i)),
             });
-        let near = best.and_then(|(_, n)| written.near.get(&(n.path.clone(), n.section)));
+        likely.push(best);
+        let near = best.and_then(|(_, i)| {
+            let n = &written.new[i];
+            written.near.get(&(n.path.clone(), n.section))
+        });
         gaps.push(unit.gaps(&new, Some(&written.above), near));
     }
     let places = written.places_of(&given);
+    let mut lost_part = HashMap::new();
     for (i, (gaps, at)) in gaps.into_iter().zip(places).enumerate() {
         // Of one that is not whole there, most has to be there to say that it is the place.
         let lost = gaps.is_lost();
         let at = at.filter(|(part, ..)| !lost || *part >= MOST);
         placed.push(at.map(|(_, path, line)| (path.to_string(), line, false)));
         if lost {
+            if let Some(part) = gaps.lost_part() {
+                lost_part.insert(i, given[i].text_of_part(part));
+            }
             missing.push((i, gaps.words));
         }
     }
@@ -240,6 +265,13 @@ pub fn compare(
         placed[*i] = Some((path.clone(), line, true));
     }
     missing.retain(|(i, _)| !there.contains_key(i));
+    for (i, mut part) in written.without_a_clause(&given, &placed, &likely, &from_source) {
+        // Said once.
+        if let Some(at) = missing.iter().position(|(m, _)| *m == i) {
+            part.only = missing.remove(at).1;
+        }
+        without.push((i, part));
+    }
 
     let mut added = Vec::new();
     for of_one in written.new.chunk_by(|a, b| a.path == b.path) {
@@ -262,11 +294,25 @@ pub fn compare(
             }
         }
     }
+    missing.retain(|(i, only)| match lost_part.remove(i) {
+        Some(clause) => {
+            let part = Missing {
+                line: given[*i].line,
+                text: clip(&given[*i].text, 160),
+                clause: Some(clip(&clause, 160)),
+                only: only.clone(),
+            };
+            without.push((*i, part));
+            false
+        }
+        None => true,
+    });
     let missing: Vec<Missing> = missing
         .into_iter()
         .map(|(i, only)| Missing {
             line: given[i].line,
             text: clip(&given[i].text, 160),
+            clause: None,
             only,
         })
         .collect();
@@ -283,6 +329,9 @@ pub fn compare(
             }
             all
         });
+    let mut missing = missing;
+    missing.extend(without.into_iter().map(|(_, m)| m));
+    missing.sort_by_key(|m| m.line);
     let added = added
         .into_iter()
         .fold(Vec::new(), |mut all: Vec<Added>, a| {
@@ -312,6 +361,9 @@ pub fn compare(
     let mut gone = gone(snapshot, plan, &written.new, &of_each);
     gone.retain(|g| !altered.iter().any(|a| a.path == g.path && a.line == g.line));
     let mut note = NOTE.to_string();
+    if missing.iter().any(|m| m.clause.is_some()) {
+        note += NOTE_CLAUSE;
+    }
     if !gone.is_empty() {
         note += NOTE_GONE;
     }
@@ -700,6 +752,110 @@ impl Written {
             .into_iter()
             .map(|at| at.map(|(part, i)| (part, lines[i][0].path.as_str(), lines[i][0].line)))
             .collect()
+    }
+
+    /// The clauses of sentences that are there without them, by the number of the sentence.
+    fn without_a_clause(
+        &self,
+        given: &[Unit],
+        placed: &[Option<(String, usize, bool)>],
+        likely: &[Option<(f64, usize)>],
+        source: &Pool,
+    ) -> Vec<(usize, Missing)> {
+        let near = |i: usize| -> Vec<&New> {
+            let (path, line) = match (&placed[i], likely[i]) {
+                (Some((.., true)), _) => return Vec::new(),
+                (Some((path, line, _)), _) => (path.as_str(), *line),
+                (None, Some((score, n))) if score >= LIKELY => {
+                    (self.new[n].path.as_str(), self.new[n].line)
+                }
+                _ => return Vec::new(),
+            };
+            self.new
+                .iter()
+                .filter(|n| n.path == path && n.line == line)
+                .collect()
+        };
+        let lines: Vec<Pool> = self
+            .new
+            .chunk_by(|a, b| a.path == b.path && a.line == b.line)
+            .map(|line| Pool::of(line.iter().map(|n| &n.unit)))
+            .collect();
+        let mut out = Vec::new();
+        for (i, unit) in given.iter().enumerate() {
+            let clauses = unit.clauses();
+            if clauses.is_empty() || matches!(&placed[i], Some((.., true))) {
+                continue;
+            }
+            let there = near(i);
+            let sure = !there.is_empty();
+            let own = Pool::of(there.iter().map(|n| &n.unit));
+            // How many clauses of a kind the place has, less those that have words of one of these.
+            let mut free: HashMap<Why, usize> = HashMap::new();
+            let all_there = if sure {
+                there.clone()
+            } else {
+                self.new.iter().collect()
+            };
+            for c in all_there.iter().flat_map(|n| n.unit.clauses()) {
+                *free.entry(c.why).or_insert(0) += 1;
+            }
+            let mut open = Vec::new();
+            // Words there that the text does not have may be the clause, said in another way.
+            let other: usize = there.iter().map(|n| n.unit.own_words(source)).sum();
+            for clause in clauses {
+                let (found, all) = unit.found_of(&clause, &own);
+                let most = lines
+                    .iter()
+                    .map(|p| unit.found_of(&clause, p).0)
+                    .max()
+                    .unwrap_or(0);
+                let elsewhere = if sure && !matches!(clause.why, Why::Aside | Why::Beside) {
+                    most >= 2 && most * 3 >= all * 2
+                } else {
+                    all == 0 || most * 2 >= all
+                };
+                // 흔들려서 is not there, though 책장 is, and nothing there may say it in another way.
+                let open_end = sure
+                    && unit.ends_open(&clause, &own)
+                    && !lines.iter().any(|p| !unit.ends_open(&clause, p))
+                    && other <= FEW;
+                if open_end {
+                    open.push((clause, all));
+                } else if all > 0 && found * 2 >= all || all > 0 && elsewhere {
+                    if let Some(n) = free.get_mut(&clause.why) {
+                        *n = n.saturating_sub(1);
+                    }
+                } else {
+                    open.push((clause, all));
+                }
+            }
+            for (clause, all) in open {
+                let marked = free.get(&clause.why).copied().unwrap_or(0) > 0;
+                let skip = match clause.why {
+                    Why::Beside => all == 0 || !sure || other >= FEW,
+                    Why::Aside => all == 0 || !sure || marked,
+                    _ if !sure && all > 0 => false,
+                    _ => marked,
+                };
+                if skip {
+                    if let Some(n) = free.get_mut(&clause.why) {
+                        *n = n.saturating_sub(1);
+                    }
+                    continue;
+                }
+                let clause = unit.trimmed(&clause, &own);
+                let text = unit.text_of(&clause);
+                let part = Missing {
+                    line: unit.line,
+                    text: clip(&unit.text, 160),
+                    clause: Some(clip(&text, 160)),
+                    only: unit.open_of(&clause, &own),
+                };
+                out.push((i, part));
+            }
+        }
+        out
     }
 
     fn was_there(&self, unit: &Unit) -> bool {

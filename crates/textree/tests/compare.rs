@@ -592,3 +592,91 @@ fn a_number_in_korean_words_is_that_number() {
         only(&c)
     );
 }
+
+/// The clauses said to be missing, by line.
+fn clauses(source: &str, written: &str) -> Vec<(usize, String)> {
+    let c = held(
+        &garden(),
+        &[append("텃밭/물주기.md", &format!("\n{written}"))],
+        source,
+    );
+    let of = |m: textree::look::Missing| m.clause.map(|c| (m.line, c));
+    c.missing.into_iter().filter_map(of).collect()
+}
+
+#[test]
+fn a_condition_or_a_reason_left_out_of_a_sentence_is_named() {
+    for (source, whole, without, clause) in [
+        (
+            "until then we try the brake before every run\n",
+            "Up to that point, try the brake before each run. Until then, no exception.\n",
+            "Try the brake before each run.\n",
+            "until then",
+        ),
+        (
+            "the tap stays shut unless the barrel is empty\n",
+            "Keep the tap shut unless the barrel has run empty.\n",
+            "Keep the tap shut.\n",
+            "unless the barrel is empty",
+        ),
+        (
+            "we moved the hose because the old pipe leaks\n",
+            "The hose was moved, for the old pipe leaks.\n",
+            "The hose was moved.\n",
+            "because the old pipe leaks",
+        ),
+        (
+            "stop the monday class, they never finish the turn\n",
+            "The Monday class stops: nobody finishes the turn.\n",
+            "The Monday class stops.\n",
+            "they never finish the turn",
+        ),
+        (
+            "호스는 밸브 교체할 때까지 두 시간마다 잠근다\n",
+            "호스는 밸브를 교체하는 날까지 두 시간마다 잠근다.\n",
+            "호스는 두 시간마다 잠근다.\n",
+            "밸브 교체할 때까지",
+        ),
+        (
+            "예약은 4월 21일부터 받는다\n",
+            "4월 21일부터 예약을 받는다.\n",
+            "예약을 받는다.\n",
+            "4월 21일부터",
+        ),
+        (
+            "물통은 허리가 아파서 못 든다\n",
+            "허리가 아파 물통을 들지 못한다.\n",
+            "물통을 들지 못한다.\n",
+            "허리가 아파서",
+        ),
+    ] {
+        assert_eq!(clauses(source, whole), [], "{whole}");
+        assert_eq!(
+            clauses(source, without),
+            [(1, clause.to_string())],
+            "{without}"
+        );
+    }
+}
+
+#[test]
+fn a_question_and_what_someone_is_called_are_no_condition() {
+    let source = "Ana: not sure if the tap drips\n민수: 버리지 말고 모아 두기로\n";
+    let written = "Whether the tap drips is open.\n\n버리지 않고 모아 둔다.\n";
+    assert_eq!(clauses(source, written), []);
+}
+
+#[test]
+fn a_heading_of_small_words_that_changes_on_the_way_is_told() {
+    let s = Snapshot::read(&MemoryStore::new().with_file(
+        "boat.md",
+        "# Boat\n\n## What is it like?\n\nSmall and dry.\n",
+    ));
+    let op = Op::Replace {
+        path: "boat.md".into(),
+        content: "# Boat\n\n## What is like?\n\nSmall and dry. Painted green.\n".into(),
+    };
+    let c = held(&s, &[op], "painted the boat green\n");
+    let altered: Vec<_> = c.altered.iter().map(|a| a.line).collect();
+    assert_eq!(altered, [3]);
+}
