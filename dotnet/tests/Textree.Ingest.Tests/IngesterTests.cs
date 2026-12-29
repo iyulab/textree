@@ -12,10 +12,14 @@ public sealed class ScriptedChat(Func<string, int, string> answer) : IChatClient
 
     public List<string> Prompts { get; } = [];
 
+    /// <summary>Told of the options of each call.</summary>
+    public Action<ChatOptions?>? Asked { get; init; }
+
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         var prompt = messages.Last().Text;
         Prompts.Add(prompt);
+        Asked?.Invoke(options);
         return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer(prompt, Prompts.Count))));
     }
 

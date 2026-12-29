@@ -8,16 +8,20 @@ namespace Textree.Ingest;
 /// </summary>
 internal static partial class Copying
 {
-    /// <summary>A sentence of the note: "3b" is the second one of line 3. <paramref name="Speaker"/> is who says it in a chat.</summary>
-    internal sealed record Piece(int Line, int At, string Text, string Speaker)
+    /// <summary>A sentence of the note: "3b" is the second one of line 3. <paramref name="Speaker"/> is who says it in a chat.
+    /// <paramref name="Turn"/> counts how often the line has turned to another matter before it ("also …").</summary>
+    internal sealed record Piece(int Line, int At, string Text, string Speaker, int Turn = 0)
     {
+        /// <summary>Whether it is on the same line and about the same matter.</summary>
+        public bool GoesOnWith(Piece other) => Line == other.Line && Turn == other.Turn;
+
         public string Name => Line.ToString(System.Globalization.CultureInfo.InvariantCulture) + (char)('a' + Math.Min(At, 25));
 
         /// <summary>Whether somebody asks this, rather than being unsure of it.</summary>
         public bool Asks => Speaker.Length > 0 && (Text.EndsWith('?') || Asking().IsMatch(Text)) && !Ingester.IsUnsure(Text);
 
         /// <summary>Whether it cannot be told from the words who does or thinks it.</summary>
-        internal bool NeedsSpeaker => Speaker.Length > 0 && (FirstPerson().IsMatch(Clean(Text)) || Text.Any(c => c is >= '\uAC00' and <= '\uD7A3'));
+        internal bool NeedsSpeaker => Speaker.Length > 0 && (FirstPerson().IsMatch(Clean(Text)) || Doing().IsMatch(Clean(Text)) || Text.Any(c => c is >= '\uAC00' and <= '\uD7A3'));
 
         /// <summary>A word or two of a chat, which say something only after what comes before them.</summary>
         public bool Answers => Speaker.Length > 0 && Says(Text) < 3;
@@ -36,12 +40,13 @@ internal static partial class Copying
         {
             var who = chat ? Speaking().Match(line) : Match.Empty;
             var text = who.Success ? line[who.Length..] : Bullet().Replace(line, "");
-            var (from, at) = (0, 0);
+            var (from, at, turn) = (0, 0, 0);
             foreach (var end in Ends().Matches(text).Select(m => m.Index + m.Length).Append(text.Length))
             {
                 if (text[from..end].Trim() is var piece && piece.Any(char.IsLetterOrDigit))
                 {
-                    pieces.Add(new Piece(number, at++, piece, who.Groups["who"].Value));
+                    turn += at > 0 && Turning().IsMatch(piece) ? 1 : 0;
+                    pieces.Add(new Piece(number, at++, piece, who.Groups["who"].Value, turn));
                 }
                 from = end;
             }
@@ -57,13 +62,13 @@ internal static partial class Copying
     {
         var lines = new List<List<Piece>>();
         var all = pieces.ToList();
-        if (all.Count > 0 && all.All(p => p.Speaker.Length > 0) && all.Max(p => p.Line) - all.Min(p => p.Line) < 3)
+        if (all.Count > 0 && all.All(p => p.Speaker.Length > 0) && all.All(p => p.Turn == all[0].Turn || p.Line != all[0].Line) && all.All(p => p.Turn == 0 || p.Line == all[0].Line) && all.Max(p => p.Line) - all.Min(p => p.Line) < 3)
         {
             return [[.. all.OrderBy(p => p.Line).ThenBy(p => p.At)]];
         }
         foreach (var piece in all.OrderBy(p => p.Line).ThenBy(p => p.At))
         {
-            if (lines.Count > 0 && (lines[^1][^1].Line == piece.Line || lines[^1][^1].Asks || piece.Answers))
+            if (lines.Count > 0 && (lines[^1][^1].GoesOnWith(piece) || (lines[^1][^1].Line != piece.Line && (lines[^1][^1].Asks || piece.Answers))))
             {
                 lines[^1].Add(piece);
             }
@@ -85,18 +90,26 @@ internal static partial class Copying
         var one = pieces.Select(p => p.Speaker).Distinct().Count() == 1;
         var who = one && pieces.Any(p => p.NeedsSpeaker) ? pieces[0].Speaker : "";
         var (text, last) = ("", "");
+        Piece? before = null;
         foreach (var piece in pieces)
         {
             var next = Clean(piece.Text);
+            if (before is { Asks: true } && Yes().IsMatch(piece.Text) && !Yes().IsMatch(next))
+            {
+                // A "yes" to a question is an answer, not noise.
+                next = (piece.Text.Any(c => c is >= '\u3131' and <= '\uD7A3') ? "네" : "Yes") + (next.Length > 0 ? ", " + next : "");
+            }
+            before = piece;
             if (next.Length == 0)
             {
                 continue;
             }
-            if (!one && piece.Speaker != last && piece.NeedsSpeaker)
+            // After words with a name in front, those of somebody else have theirs.
+            if (!one && piece.Speaker != last && (piece.NeedsSpeaker || last.Length > 0))
             {
                 next = $"{piece.Speaker}: {next}";
+                last = piece.Speaker;
             }
-            last = piece.Speaker;
             text += text.Length == 0 ? next : (".!?…".Contains(text[^1]) ? " " : ". ") + next;
         }
         if (text.Length == 0)
@@ -122,6 +135,11 @@ internal static partial class Copying
     {
         name = name[(name.LastIndexOf(": ", StringComparison.Ordinal) + 1)..].Trim().Trim('"', '«', '»', '.', ':', '[', ']').Trim();
         var words = Token().Matches(name).Select(m => m.Value).ToList();
+        // "Bashir's requirement", with a word nobody used: the name in it still tells whose it is.
+        if (words.Count > 1 && Named().Match(name) is { Success: true } named && known(named.Groups["name"].Value) && !words.Skip(1).All(w => Idle.Contains(w.ToLowerInvariant()) || known(w)))
+        {
+            return named.Groups["name"].Value;
+        }
         if (words.Count is 0 or > LongestName || Ingester.IsUnsure(name) || !words.All(w => Idle.Contains(w.ToLowerInvariant()) || known(w)))
         {
             return "";
@@ -156,8 +174,12 @@ internal static partial class Copying
         text.Length > 1 && char.IsLower(text[0]) && !text[..(text.IndexOf(' ') is > 0 and var end ? end : text.Length)].Any(c => c is '.' or '/' or '_' || char.IsUpper(c)) ? char.ToUpperInvariant(text[0]) + text[1..] : text;
 
     /// <summary>How the words of a text start, less those that say nothing.</summary>
-    private static List<string> Starts(string text) =>
+    internal static List<string> Starts(string text) =>
         Token().Matches(text.ToLowerInvariant()).Select(m => m.Value).Where(w => !Idle.Contains(w)).Select(w => Ingester.Start(w)).Distinct().ToList();
+
+    /// <summary>What a sentence opens with when it turns to another matter.</summary>
+    [GeneratedRegex(@"^\W*(?:(?:oh|ok|and|아|오)[\s,]+)*(?:also|btw|by the way|(?:an)?other thing|아 그리고|그리고 참|참|그건 그렇고)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex Turning();
 
     /// <summary>Words that say nothing by themselves.</summary>
     private static readonly HashSet<string> Idle = [.. """
@@ -177,7 +199,10 @@ internal static partial class Copying
     [GeneratedRegex(@"^\s*(?:\[[^\]]*\]\s*)?(?<who>[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)?)\s?:\s")]
     private static partial Regex Speaking();
 
-    [GeneratedRegex(@"^\s*(?:[-*+]\s+|\d{1,2}[.)]\s+)?")]
+    [GeneratedRegex(@"^(?<name>\p{Lu}\p{L}+)['’]s ")]
+    private static partial Regex Named();
+
+    [GeneratedRegex(@"^\s*(?:[-*+·•]\s+|(?:→|->|=>)\s*|\d{1,2}[.)]\s+)?")]
     private static partial Regex Bullet();
 
     /// <summary>Where a sentence ends. "no. 6" does not end one, nor does what a small word follows.</summary>
@@ -185,14 +210,14 @@ internal static partial class Copying
     private static partial Regex Ends();
 
     /// <summary>A question that a chat has without its mark.</summary>
-    [GeneratedRegex(@"^(?:\w+ )?(?:did|does|do|has|have|is|are|can|could|will|would|who|whose|what|when|where|why|how|from when|from where) (?:i|you|he|she|it|we|they|the|there|many|much|long|about)\b|\b(?:when|where|who|how many|how much)$|^\S+(?: \S+)?(?:은|는)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:\w+ )?(?:did|does|do|has|have|is|are|can|could|will|would|who|whose|what|when|where|why|how|from when|from where) (?:i|you|he|she|it|we|they|the|there|many|much|long|about)\b|\b(?:when|where|who|how many|how much)$|^\S+(?: \S+)?(?:은|는)$|(?:나요|까요|가요|죠|는가|할까|될까)\W*$", RegexOptions.IgnoreCase)]
     private static partial Regex Asking();
 
     [GeneratedRegex(@"[ㅋㅎㅠㅜㅇ]{2,}|(?<![\p{L}\p{N}])[ㅋㅎㅠㅜ](?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:lol|haha|btw|pls|omg)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex Noise();
 
     /// <summary>The words a chatty sentence opens with before it says anything.</summary>
-    [GeneratedRegex(@"^\W*(?:(?:oh|ok|okay|well|anyway|hey|ye+s+|yeah|yep|and|also|omg|아|참|오|헐|응|네|그리고|근데)(?:[\s,.!]+|$))+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\W*(?:(?:oh|ok|okay|well|anyway|hey|ye+s+|yeah|yep|and|also|omg|아|참|오|헐|응|네|그리고|근데)(?:[\s,.!]+|$)|(?:nice|cool|great|k|ugh|haha|wow|엥|헉|어|굿)(?:[,.!?]+\s*|$))+", RegexOptions.IgnoreCase)]
     private static partial Regex Opening();
 
     [GeneratedRegex(@"(?<![\p{L}\p{N}'’])(?:i(?=['’ ])|dont|doesnt|didnt|wont|cant|couldnt|wouldnt|shouldnt|isnt|arent|wasnt|werent|havent|hasnt|hadnt|thats|theres|whats|shes|hes|theyre|youre|im|ive|cos|thru)(?![\p{L}\p{N}])")]
@@ -200,6 +225,13 @@ internal static partial class Copying
 
     [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:I|I'm|I'll|I've|my|me|mine|나|나는|내가|저는|제가|제)(?![\p{L}\p{N}])|^(?:Will|Have|Haven't|Can't|Won't|Forgot) ", RegexOptions.IgnoreCase)]
     private static partial Regex FirstPerson();
+
+    /// <summary>A sentence that starts with what somebody does or did, and does not say who.</summary>
+    [GeneratedRegex(@"^(?!(?:nothing|something|anything|everything|morning|evening|during|according|spring|string)\b)(?:[a-z]{2,}(?:ing|[^e\W]ed)|will|have|had|haven't|didn't|got|ran|put|took|went|made|found|told|asked|left|saw|did|brought|bought|sent|gave|rang|wrote|paid|cut|lost)\b(?! (?:is|are|was|were)\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex Doing();
+
+    [GeneratedRegex(@"^\W*(?:ye+s+|yeah|yep|yup|ok|okay|sure|네+|넵|넹|응+|ㅇㅇ|ㅇㅋ|ㄴㅔ)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private static partial Regex Yes();
 
     /// <summary>"ill just send it": will, not sick.</summary>
     [GeneratedRegex(@"(?:(?<=^|[.,!?;] ?)ill|(?<![\p{L}\p{N}])ill(?= (?:just|be|do|send|ask|get|go|take|bring|call|check|make|look)\b))(?![\p{L}\p{N}'’])")]

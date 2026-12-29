@@ -1128,9 +1128,10 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
 
     // ---- the model ----------------------------------------------------------------------------
 
-    private async Task<JsonObject> AskAsync(string prompt, IngestTrace trace, CancellationToken ct)
+    private async Task<JsonObject> AskAsync(string prompt, IngestTrace trace, CancellationToken ct, int? longest = null)
     {
         var options = Sampling?.Clone() ?? new ChatOptions();
+        options.MaxOutputTokens ??= longest;
         options.ResponseFormat = ChatResponseFormat.Json;
         string? problem = null;
         for (var attempt = 0; attempt < 2; attempt++)
