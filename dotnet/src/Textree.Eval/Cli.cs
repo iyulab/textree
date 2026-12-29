@@ -49,7 +49,7 @@ public static class Cli
     {
         if (args.Length == 0)
         {
-            Console.Error.WriteLine("usage: Textree.Eval try --root <folder> --text <file> [--apply] --llm-endpoint <url> --llm-model <name>");
+            Console.Error.WriteLine("usage: Textree.Eval try --root <folder> --text <file> [--rewrite] [--apply] --llm-endpoint <url> --llm-model <name>");
             return 2;
         }
         var opts = Options.Parse(args.Skip(1));
@@ -61,8 +61,8 @@ public static class Cli
                 var folder = new Folder(Path.GetFullPath(opts.Require("root")));
                 var chat = Llm.Connect(opts.Require("llm-endpoint"), opts.Require("llm-model"), opts.Get("key-env"), Temperature(opts));
                 var ingester = new Ingester(folder, chat);
-                var result = await ingester.IngestAsync(new IngestRequest(File.ReadAllText(opts.Require("text"))));
-                Console.WriteLine(JsonSerializer.Serialize(new { result.Outcome, result.Placement, result.Violations, trace = new { result.Trace.ModelCalls, result.Trace.InputTokens, result.Trace.OutputTokens, result.Trace.Repairs, result.Trace.UnseenCitations, elapsed = result.Trace.Elapsed.TotalSeconds, steps = result.Trace.Steps } }, Pretty));
+                var result = await ingester.IngestAsync(new IngestRequest(File.ReadAllText(opts.Require("text"))), new IngestOptions(Rewrite: opts.Has("rewrite")));
+                Console.WriteLine(JsonSerializer.Serialize(new { result.Outcome, result.Placement, result.Violations, result.Compared, result.Dropped, result.Already, result.Verbatim, result.StandsBeside, trace = new { result.Trace.ModelCalls, result.Trace.InputTokens, result.Trace.OutputTokens, result.Trace.Repairs, result.Trace.UnseenCitations, elapsed = result.Trace.Elapsed.TotalSeconds, steps = result.Trace.Steps } }, Pretty));
                 if (opts.Has("apply") && result.Plan is not null)
                 {
                     var applied = folder.Apply(result.Plan);

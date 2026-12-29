@@ -39,7 +39,7 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
         var clock = Stopwatch.StartNew();
         try
         {
-            var result = await RunAsync(request, options, trace, ct);
+            var result = options.Rewrite ? await RewriteAsync(request, options, trace, ct) : await RunAsync(request, options, trace, ct);
             trace.Elapsed = clock.Elapsed;
             if (result.Outcome == "planned")
             {
@@ -218,11 +218,13 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
         _ => c.Document!,
     };
 
-    private async Task<Choice> WalkAsync(Hierarchy h, List<string> piece, int number, string? refusal, IngestOptions options, IngestTrace trace, CancellationToken ct)
+    private async Task<Choice> WalkAsync(Hierarchy h, List<string> piece, int number, string? refusal, IngestOptions options, IngestTrace trace, CancellationToken ct, int told = 0)
     {
         var at = "";
         // A heading the note itself has is the only title the harness takes from its text; otherwise the model names it.
         var ownHeading = OwnHeading(piece);
+        // What was said about the note, and is not in it, leads.
+        var own = piece.Skip(told).ToList();
         // Where the walk chose each folder it went into, and the folders it came back out of: a
         // folder found wrong on a closer look is not offered again.
         var cameFrom = new Stack<string>();
@@ -236,7 +238,7 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
                 // The walk's first decision — the widest choice, where a wrong folder takes the note into
                 // another area altogether — is settled by agreement; deeper ones choose among neighbours
                 // and can still go back once.
-                var next = await ChooseFolderAsync(h, piece, number, at, leftBehind, agree: cameFrom.Count == 0, trace, ct);
+                var next = await ChooseFolderAsync(h, piece, number, at, leftBehind, agree: cameFrom.Count == 0, refusal, trace, ct);
                 if (next is not null)
                 {
                     cameFrom.Push(at);
@@ -367,7 +369,7 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
                             problem = "\"heading\" is required: a short heading naming the note's subject";
                             break;
                         }
-                        if (heading != ownHeading && QuotedFrom(piece, heading))
+                        if (heading != ownHeading && QuotedFrom(own, heading))
                         {
                             problem = $"\"{heading}\" is copied from the note; give a heading in your own words that names its subject";
                             break;
@@ -391,7 +393,7 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
                             problem = "\"title\" is required: a short title naming the note's subject";
                             break;
                         }
-                        if (title != ownHeading && QuotedFrom(piece, title))
+                        if (title != ownHeading && QuotedFrom(own, title))
                         {
                             problem = $"\"{title}\" is copied from the note; give a title in your own words that names its subject";
                             break;
@@ -449,7 +451,7 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
     private const string Stay = "here";
 
     /// <summary>One step of the walk: the folders below <paramref name="at"/> (two levels) or this folder itself. Null means here.</summary>
-    private async Task<string?> ChooseFolderAsync(Hierarchy h, List<string> piece, int number, string at, IReadOnlySet<string> leftBehind, bool agree, IngestTrace trace, CancellationToken ct)
+    private async Task<string?> ChooseFolderAsync(Hierarchy h, List<string> piece, int number, string at, IReadOnlySet<string> leftBehind, bool agree, string? refusal, IngestTrace trace, CancellationToken ct)
     {
         var shown = new List<string>();
         var prompt = new StringBuilder();
@@ -494,6 +496,14 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
         // when the subject is asked for this way, with notes that belong where their example is unmoved.
         prompt.Line($"Answer with JSON only: {{\"subject\": \"<what the note says about something — what it does or should do — in a few words, not the example it starts from>\",\"choice\": \"<a folder's path exactly as listed>\"}} to go into that folder (any listed, at any depth), or with \"choice\": \"{Stay}\" to stay here. Name the subject first, then choose.");
         prompt.Line("Go into a folder when the note is the kind of thing that folder holds — judge by its documents, not only its name. A folder that is only near the note's subject is not a fit: if no folder below is about the note's subject, stay here.");
+        if (refusal is not null)
+        {
+            // Where the walk went before may be a folder that takes nothing in: told only when choosing a document there, every way back leads to it again.
+            prompt.Line();
+            prompt.Line("An earlier choice for this note was refused by the folder's checks:");
+            prompt.Line(Clip(refusal, 800));
+            prompt.Line("Choose a place that the refusal does not name.");
+        }
         // One usable answer: a folder shown, or null for here.
         async Task<string?> OneAsync()
         {

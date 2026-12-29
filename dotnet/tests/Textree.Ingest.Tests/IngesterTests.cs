@@ -100,6 +100,24 @@ public sealed class IngesterTests
         Assert.Contains("refused [keep] garden/watering.md", Assert.Single(insists.Violations!));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Goes_to_another_folder_when_a_whole_folder_is_kept(bool rewrite)
+    {
+        using var s = Garden();
+        var kept = new Folder(s.Root) { Keep = ["garden"] };
+        var chat = new ScriptedChat((p, _) =>
+            p.Contains("Decide which lines of it go into which document") ? """{"finished": false, "parts": [{"about": "drip lines", "lines": [1], "document": "none"}]}"""
+            : p.Contains("You add what a note tells") ? """{"write": [{"to": "T1", "from": [1], "text": "- Drip lines use half the water."}]}"""
+            : ScriptedChat.AsksWhere(p) ? (p.Contains("You are in: the top folder") ? (p.Contains("[keep]") ? """{"choice":"reading"}""" : """{"choice":"garden"}""") : """{"choice":"here"}""")
+            : """{"action":"append","item":"D1","heading":"Drip"}""");
+        var result = await new Ingester(kept, chat).IngestAsync(new IngestRequest(Note), new IngestOptions { Rewrite = rewrite }, Ct);
+        Assert.Equal(("planned", "reading/books.md"), (result.Outcome, Assert.Single(result.Placement).Target));
+        // Nothing about a refusal is asked before there is one.
+        Assert.DoesNotContain("refused", chat.Prompts[0]);
+    }
+
     [Fact]
     public async Task Asks_the_same_and_plans_the_same_on_documents_from_a_store()
     {

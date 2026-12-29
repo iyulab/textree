@@ -42,6 +42,13 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   reader. The skill tells what is news in a text and what is such a line.
 - The skill says to file only the half of a sentence that is new when the folder has the other half.
 - The skill has notes, chats and minutes written anew in the folder's words, and says what may not change on the way.
+- `IngestOptions.Rewrite`, and `rewrite` of the `ingest` tool (both off unless set): a note in haste, a chat or minutes go in as
+  lines of the documents' own kind instead of as they are, for an application that has a chat client and no agent. The model words the
+  lines and says which line of the text each stands for; the code puts them between the lines that are there, which stay as they are,
+  writes only links to documents the text names, and asks again for what `compared` finds missing or added. The result then
+  also has `compared`, `dropped` (what was left out, with why), `already` (lines a document has), `verbatim` (lines the model did not
+  account for, put in word for word) and `stands_beside` (an old line that a new one says otherwise; both stay). A text that is written out goes in
+  as it is. Without the option, questions, plans and results are as before.
 
 ### Changed
 

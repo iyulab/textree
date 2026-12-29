@@ -12,7 +12,9 @@ public sealed record IngestRequest(string Text, string? Title = null, string? So
 /// <summary>How to ingest.</summary>
 /// <param name="MaxRepairs">How many times a refused plan is made again before giving up.</param>
 /// <param name="MaxDepth">How many folders deep the walk goes at most.</param>
-public sealed record IngestOptions(int MaxRepairs = 3, int MaxDepth = 8);
+/// <param name="Rewrite">Say what a note in haste, a chat or minutes tell in lines of the folder's own kind, each where it belongs,
+/// instead of putting the text in as it is. A text that already reads like a document keeps its words. Off by default.</param>
+public sealed record IngestOptions(int MaxRepairs = 3, int MaxDepth = 8, bool Rewrite = false);
 
 /// <summary>Where one piece of the text goes.</summary>
 /// <param name="Piece">The piece, numbered from 1 in the order of the text.</param>
@@ -43,9 +45,67 @@ public sealed class IngestResult
     [JsonPropertyName("violations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Violations { get; init; }
 
+    /// <summary>With <see cref="IngestOptions.Rewrite"/>: the text held against the plan, as <see cref="DocumentTree.Compare"/> gives it.</summary>
+    [JsonPropertyName("compared"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonNode? Compared { get; init; }
+
+    /// <summary>With <see cref="IngestOptions.Rewrite"/>: what was left out on purpose.</summary>
+    [JsonPropertyName("dropped"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Dropped>? Dropped { get; init; }
+
+    /// <summary>With <see cref="IngestOptions.Rewrite"/>: lines that were not written because the folder says it already.</summary>
+    [JsonPropertyName("already"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlreadyThere>? Already { get; init; }
+
+    /// <summary>With <see cref="IngestOptions.Rewrite"/>: lines put in word for word, because the model's version of them could not be used.</summary>
+    [JsonPropertyName("verbatim"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Verbatim>? Verbatim { get; init; }
+
+    /// <summary>With <see cref="IngestOptions.Rewrite"/>: lines of the folder that a new line may no longer agree with. They are left as they are.</summary>
+    [JsonPropertyName("stands_beside"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StandsBeside>? StandsBeside { get; init; }
+
     /// <summary>How it was decided — kept for evaluation, not part of a tool's answer.</summary>
     [JsonIgnore] public IngestTrace Trace { get; init; } = new();
 }
+
+/// <summary>Something of the text that was left out on purpose.</summary>
+/// <param name="Line">The line of the text it is in, from 1.</param>
+/// <param name="Text">What was left out, in the text's words.</param>
+/// <param name="Why">The model's reason.</param>
+public sealed record Dropped(
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("why")] string Why);
+
+/// <summary>A line of the text that a document says already.</summary>
+/// <param name="Line">The line of the text, from 1.</param>
+/// <param name="Text">That line.</param>
+/// <param name="Path">The document.</param>
+/// <param name="There">The document's line.</param>
+public sealed record AlreadyThere(
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("there")] string There);
+
+/// <summary>Lines of the text that were put in word for word.</summary>
+/// <param name="Lines">The lines of the text, from 1.</param>
+/// <param name="Path">The document they are in.</param>
+/// <param name="Why">Why no rewritten line stands for them.</param>
+public sealed record Verbatim(
+    [property: JsonPropertyName("lines")] IReadOnlyList<int> Lines,
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("why")] string Why);
+
+/// <summary>A line of the folder left as it is though a new one may say otherwise.</summary>
+/// <param name="Path">The document.</param>
+/// <param name="Text">The line that is left.</param>
+/// <param name="New">The new line.</param>
+public sealed record StandsBeside(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("new")] string New);
 
 /// <summary>What the harness did: each model call and each step of the walk.</summary>
 public sealed class IngestTrace
