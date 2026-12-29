@@ -37,6 +37,9 @@ pub struct Missing {
     pub clause: Option<String>,
     /// Its words that were not found.
     pub only: Vec<String>,
+    /// The sentence the plan writes that may say it in other words. It is not in `added` then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instead: Option<String>,
 }
 
 /// A sentence the plan writes that was not found in the text.
@@ -173,12 +176,19 @@ const LIKELY: f64 = 0.2;
 /// Up to so many words that the text does not have, a line says nothing of the text in another way.
 const FEW: usize = 2;
 
+/// Of two sentences that may be one in other words, how many words they share, and by how many more the first may
+/// differ.
+const SHARED: usize = 2;
+
 const NOTE: &str =
     "Words are compared, not meaning: a claim changed in the same words is not seen here.";
 /// What to do about sentences that are there without a part of them.
 const NOTE_CLAUSE: &str =
     " missing with clause: the sentence is there, but not this part of it, which may say when it holds or why. \
      Without it a rule for a while reads as one for good: write the part where the sentence went.";
+/// What to do about a sentence that may be there in other words.
+const NOTE_INSTEAD: &str =
+    " missing with instead: what you write may say it in other words, as shown. Look for what only one of the two says.";
 /// What to do about names without a link, for they are easily passed over.
 const NOTE_LINKS: &str =
     " unlinked: where the text sends the reader to that document, what you write needs the link; \
@@ -255,7 +265,16 @@ pub fn compare(
             if let Some(part) = gaps.lost_part() {
                 lost_part.insert(i, given[i].text_of_part(part));
             }
-            missing.push((i, gaps.words));
+            // Said in other words, as below.
+            let own = given[i].own_words(&new);
+            let reworded = !gaps.is_firm()
+                && written.new.iter().zip(&of_each).any(|(n, pool)| {
+                    given[i].shared_with(pool).1 >= SHARED
+                        && own <= n.unit.own_words(&from_source) + SHARED
+                });
+            if !reworded || lost_part.contains_key(&i) {
+                missing.push((i, gaps.words));
+            }
         }
     }
     // What the plan does not write may have been there before.
@@ -273,7 +292,21 @@ pub fn compare(
         without.push((i, part));
     }
 
+    // A sentence said in other words is looked at once, with what may stand for it.
+    let of_given = pools(given.iter());
+    let open: HashSet<usize> = missing.iter().map(|m| m.0).collect();
+    let mut stands_for: HashMap<usize, usize> = HashMap::new();
+    for &i in &open {
+        if let Some((_, n)) = likely[i]
+            .filter(|(score, n)| *score >= LIKELY && given[i].shared_with(&of_each[*n]).1 >= SHARED)
+        {
+            let first = stands_for.entry(n).or_insert(i);
+            *first = i.min(*first);
+        }
+    }
+    let mut instead: HashMap<usize, String> = HashMap::new();
     let mut added = Vec::new();
+    let mut before = 0;
     for of_one in written.new.chunk_by(|a, b| a.path == b.path) {
         let mut gaps: Vec<_> = of_one
             .iter()
@@ -283,8 +316,25 @@ pub fn compare(
             })
             .collect();
         wording::beside_each_other(&mut gaps);
-        for (n, gaps) in of_one.iter().zip(gaps) {
+        for (at, (n, gaps)) in of_one.iter().zip(gaps).enumerate() {
             if gaps.is_new() && !written.was_there(&n.unit) {
+                // A number or a name that the text does not have is told by itself.
+                if let Some(i) = stands_for.get(&(before + at)).filter(|_| !gaps.is_firm()) {
+                    instead.insert(*i, clip(&n.unit.text, 160));
+                    continue;
+                }
+                // Where words stand for others, about as many are gone from the text as are new here. One that
+                // has more says more: `as it got warmer, the leaves droop`.
+                let own = n.unit.own_words(&from_source);
+                let reworded = (0..given.len()).find(|i| {
+                    n.unit.shared_with(&of_given[*i]).1 > 0 && own <= given[*i].own_words(&new) + 1
+                });
+                if let Some(i) = reworded.filter(|_| !gaps.is_firm()) {
+                    if open.contains(&i) {
+                        instead.entry(i).or_insert_with(|| clip(&n.unit.text, 160));
+                    }
+                    continue;
+                }
                 added.push(Added {
                     path: n.path.clone(),
                     line: n.line,
@@ -293,6 +343,7 @@ pub fn compare(
                 });
             }
         }
+        before += of_one.len();
     }
     missing.retain(|(i, only)| match lost_part.remove(i) {
         Some(clause) => {
@@ -301,6 +352,7 @@ pub fn compare(
                 text: clip(&given[*i].text, 160),
                 clause: Some(clip(&clause, 160)),
                 only: only.clone(),
+                instead: None,
             };
             without.push((*i, part));
             false
@@ -314,6 +366,7 @@ pub fn compare(
             text: clip(&given[i].text, 160),
             clause: None,
             only,
+            instead: instead.remove(&i),
         })
         .collect();
     // One entry for a line, whatever of it is not found.
@@ -324,13 +377,17 @@ pub fn compare(
                 Some(last) if last.line == m.line => {
                     last.text = clip(&format!("{} {}", last.text, m.text), 160);
                     last.only.extend(m.only);
+                    last.instead = last.instead.take().or(m.instead);
                 }
                 _ => all.push(m),
             }
             all
         });
     let mut missing = missing;
-    missing.extend(without.into_iter().map(|(_, m)| m));
+    missing.extend(without.into_iter().map(|(i, m)| Missing {
+        instead: instead.remove(&i),
+        ..m
+    }));
     missing.sort_by_key(|m| m.line);
     let added = added
         .into_iter()
@@ -363,6 +420,9 @@ pub fn compare(
     let mut note = NOTE.to_string();
     if missing.iter().any(|m| m.clause.is_some()) {
         note += NOTE_CLAUSE;
+    }
+    if missing.iter().any(|m| m.instead.is_some()) {
+        note += NOTE_INSTEAD;
     }
     if !gone.is_empty() {
         note += NOTE_GONE;
@@ -789,7 +849,10 @@ impl Written {
             }
             let there = near(i);
             let sure = !there.is_empty();
-            let own = Pool::of(there.iter().map(|n| &n.unit));
+            // A place says what it stands under too.
+            let names: Vec<Unit> = there.iter().map(|n| wording::name_of(&n.path)).collect();
+            let over = there.iter().flat_map(|n| &n.over).chain(&names);
+            let own = Pool::of(there.iter().map(|n| &n.unit).chain(over));
             // How many clauses of a kind the place has, less those that have words of one of these.
             let mut free: HashMap<Why, usize> = HashMap::new();
             let all_there = if sure {
@@ -851,6 +914,7 @@ impl Written {
                     text: clip(&unit.text, 160),
                     clause: Some(clip(&text, 160)),
                     only: unit.open_of(&clause, &own),
+                    instead: None,
                 };
                 out.push((i, part));
             }

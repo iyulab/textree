@@ -65,6 +65,8 @@ pub(super) struct Pool {
     days: HashSet<String>,
     /// Hours said after noon, so that `7 pm` is also 19.
     evening: bool,
+    /// The hours of what is written as a time.
+    hours: HashSet<u32>,
 }
 
 /// What of a sentence was not found.
@@ -133,6 +135,11 @@ impl Gaps {
         // One that stands beside a sentence that is found leads over to it, or goes on about it.
         let bare = self.alone && self.own == 0 && self.open >= 2;
         self.dated || !self.quiet && (self.is_gap() || bare)
+    }
+
+    /// Whether a number, a date or a name is not there.
+    pub fn is_firm(&self) -> bool {
+        self.firm || self.dated
     }
 
     fn is_gap(&self) -> bool {
@@ -340,6 +347,13 @@ impl Unit {
             .iter()
             .filter(|w| !w.light && !pool.has(w))
             .count()
+    }
+
+    /// How many words that say something it has, and how many of them are in a pool.
+    pub fn shared_with(&self, pool: &Pool) -> (usize, usize) {
+        let own = || self.words.iter().filter(|w| !w.light);
+        let has = |w: &&Word| pool.has(w) || w.kind == Kind::Paired && pool.has_number(&w.form);
+        (own().count(), own().filter(has).count())
     }
 
     /// Whether it is a list of links, also one that ends in `and [[d]]`.
@@ -675,6 +689,7 @@ impl Pool {
             dates: HashSet::new(),
             days: HashSet::new(),
             evening: false,
+            hours: HashSet::new(),
         };
         let mut all = Vec::new();
         let mut plain = HashSet::new();
@@ -696,6 +711,9 @@ impl Pool {
                 continue;
             }
             pool.exact[word.kind as usize].insert(word.form.clone());
+            if word.kind == Kind::Number {
+                pool.hours.extend(hour_of(&word.form).map(|t| t.0));
+            }
             for n in spelled(word) {
                 pool.exact[Kind::Number as usize].insert(n);
             }
@@ -759,7 +777,22 @@ impl Pool {
 
     /// Whether a Korean number word is there as a number.
     fn has_number(&self, word: &str) -> bool {
-        korean_number(word).is_some_and(|n| self.is(Kind::Number, &n.to_string()))
+        korean_number(word)
+            .is_some_and(|n| self.is(Kind::Number, &n.to_string()) || self.has_hour(n))
+    }
+
+    /// Whether an hour is there as one after noon: three, and 15:00.
+    fn has_hour(&self, n: u32) -> bool {
+        (1..12).contains(&n) && self.hours.contains(&(n + 12))
+    }
+
+    /// Whether a word is there, in Korean with whatever ending.
+    fn says(&self, word: &str) -> bool {
+        self.is(Kind::Letters, word)
+            || word.chars().next().is_some_and(|c| {
+                let all = self.starts.get(&c).into_iter().flatten();
+                is_paired(c) && all.into_iter().any(|w| w.starts_with(word))
+            })
     }
 
     fn has(&self, word: &Word) -> bool {
@@ -768,16 +801,26 @@ impl Pool {
         }
         match word.kind {
             Kind::Number => {
+                let there = |n: u32| self.is(Kind::Number, &n.to_string());
+                if let Some((hour, minutes)) = hour_of(&word.form) {
+                    let other = if hour > 12 { hour - 12 } else { hour + 12 };
+                    return (there(hour) || there(other)) && (minutes == 0 || there(minutes));
+                }
                 let Ok(n) = word.form.parse::<u32>() else {
                     return false;
                 };
-                let there = |n: u32| self.is(Kind::Number, &n.to_string());
+                // 0명, `nobody came`
+                if n == 0 {
+                    return ["없", "no", "none", "nobody", "zero"]
+                        .iter()
+                        .any(|w| self.says(w));
+                }
                 (13..24).contains(&n) && self.evening && there(n - 12)
                     || (1..12).contains(&n) && there(n + 12)
             }
             Kind::Letters => {
                 if let Some(n) = number_word(&word.form) {
-                    if self.is(Kind::Number, &n.to_string()) {
+                    if self.is(Kind::Number, &n.to_string()) || self.has_hour(n) {
                         return true;
                     }
                 }
@@ -821,7 +864,12 @@ fn spelled(word: &Word) -> Vec<String> {
     let n = match word.kind {
         Kind::Letters => number_word(&word.form),
         Kind::Paired => korean_number(&word.form),
-        Kind::Number => None,
+        Kind::Number => {
+            return hour_of(&word.form).map_or(Vec::new(), |(hour, minutes)| {
+                let minutes = (minutes > 0).then(|| minutes.to_string());
+                std::iter::once(hour.to_string()).chain(minutes).collect()
+            })
+        }
     };
     // `sat` in a hasty note may be the day.
     let day = match word.form.as_str() {
@@ -836,6 +884,16 @@ fn spelled(word: &Word) -> Vec<String> {
         .collect()
 }
 
+/// The hour and the minutes of a number written as a time: 10.15, which 10:15 is read as too.
+fn hour_of(form: &str) -> Option<(u32, u32)> {
+    let (hour, minutes) = form.split_once('.')?;
+    let (hour, minutes) = (
+        hour.parse().ok()?,
+        minutes.parse().ok().filter(|_| minutes.len() == 2)?,
+    );
+    (hour <= 24 && minutes < 60).then_some((hour, minutes))
+}
+
 fn number_word(word: &str) -> Option<u32> {
     const WORDS: [&str; 13] = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
@@ -848,12 +906,21 @@ fn number_word(word: &str) -> Option<u32> {
         "first" | "once" => 1,
         "second" | "twice" | "couple" => 2,
         "third" => 3,
-        "fifteen" => 15,
+        "thirteen" => 13,
+        "fourteen" => 14,
+        "fifteen" | "quarter" => 15,
+        "sixteen" => 16,
+        "seventeen" => 17,
+        "eighteen" => 18,
+        "nineteen" => 19,
         "twenty" => 20,
         "thirty" | "half" => 30,
         "forty" => 40,
         "fifty" => 50,
         "sixty" => 60,
+        "seventy" => 70,
+        "eighty" => 80,
+        "ninety" => 90,
         "hundred" => 100,
         "dozen" | "noon" => 12,
         _ => return None,
@@ -861,7 +928,7 @@ fn number_word(word: &str) -> Option<u32> {
 }
 
 fn korean_number(word: &str) -> Option<u32> {
-    const WORDS: [(&str, u32); 24] = [
+    const WORDS: [(&str, u32); 32] = [
         ("하나", 1),
         ("한", 1),
         ("첫", 1),
@@ -880,16 +947,31 @@ fn korean_number(word: &str) -> Option<u32> {
         ("스무", 20),
         ("스물", 20),
         ("서른", 30),
+        ("마흔", 40),
+        ("쉰", 50),
+        ("예순", 60),
         ("반", 30),
         ("하루", 1),
         ("이틀", 2),
         ("사흘", 3),
         ("나흘", 4),
+        ("닷새", 5),
+        ("엿새", 6),
+        ("이레", 7),
+        ("여드레", 8),
+        ("아흐레", 9),
         ("보름", 15),
     ];
     let find = |word: &str| WORDS.iter().find(|(w, _)| word.starts_with(w));
     // 열두, 스물다섯
-    let tens = [("열", 10), ("스물", 20), ("서른", 30)];
+    let tens = [
+        ("열", 10),
+        ("스물", 20),
+        ("서른", 30),
+        ("마흔", 40),
+        ("쉰", 50),
+        ("예순", 60),
+    ];
     if let Some((rest, n)) = tens
         .iter()
         .find_map(|(w, n)| Some((word.strip_prefix(w)?, *n)))
@@ -941,6 +1023,7 @@ pub(super) fn units_of_text(text: &str) -> Vec<Unit> {
     // In a conversation, who says a line is not what is said: `Ana: are we done?`
     let speaker = |unit: &Unit| {
         let (label, _) = unit.text.split_once(':')?;
+        let label = label.trim_end();
         (!label.is_empty() && label.chars().count() <= 20 && label.split_whitespace().count() <= 2)
             .then(|| label.to_string())
     };
@@ -1054,7 +1137,8 @@ fn bare(line: &str) -> &str {
             .trim_start();
         // `3. ` counts the items of a list.
         let digits = next.len() - next.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        let next = match next[digits..].strip_prefix(". ") {
+        let item = next[digits..].strip_prefix(". ");
+        let next = match item.or_else(|| next[digits..].strip_prefix(") ")) {
             Some(item) if (1..=2).contains(&digits) => item.trim_start(),
             _ => match next.strip_prefix('(').and_then(|n| n.split_once(')')) {
                 // So does `(3) `.
@@ -1339,8 +1423,26 @@ fn in_korean_words(chars: &[char], start: usize, bound: u64) -> Option<(u64, usi
     end
 }
 
+/// What is written right after a number.
+const UNITS: [&str; 10] = ["kg", "g", "mg", "km", "m", "cm", "mm", "l", "ml", "gsm"];
+
 /// What a part of a Korean sentence ends with.
 const ENDS: [&str; 5] = ["고", "지만", "는데", "은데", "니까"];
+
+/// Whether the colon here stands in a time: 10:15, and not 1:200 or 10:15:30.
+fn is_time(chars: &[char], start: usize, colon: usize) -> bool {
+    let digits = |from: usize| {
+        chars[from..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .count()
+    };
+    (1..=2).contains(&(colon - start))
+        && digits(start) == colon - start
+        && digits(colon + 1) == 2
+        && chars.get(colon + 3) != Some(&':')
+        && (start == 0 || chars[start - 1] != ':')
+}
 
 fn words_of(sentence: &str) -> Words {
     let text = nfc(sentence);
@@ -1421,6 +1523,7 @@ fn words_of(sentence: &str) -> Words {
                             .count()
                             == 3
                         || c == '.' && next.is_some_and(|n| n.is_ascii_digit())
+                        || c == ':' && is_time(&chars, start, i)
                 }
                 Kind::Letters => {
                     matches!(c, '\'' | '’') && next.is_some_and(|n| n.is_ascii_alphabetic())
@@ -1461,6 +1564,11 @@ fn words_of(sentence: &str) -> Words {
         if kind == Kind::Paired && joined && !w.name {
             w.light = w.kind != Kind::Number;
         }
+        // 42kg: how it is counted, where another writes 킬로.
+        if kind == Kind::Letters && joined && UNITS.contains(&w.form.as_str()) {
+            w.light = true;
+            w.name = false;
+        }
         if linked {
             w.light = true;
             w.name = false;
@@ -1500,7 +1608,7 @@ fn word(kind: Kind, raw: String, opening: bool) -> Word {
     let lower = raw.to_lowercase().replace('’', "'");
     match kind {
         Kind::Number => {
-            let plain = raw.replace(',', "");
+            let plain = raw.replace(',', "").replace(':', ".");
             let form = plain.trim_start_matches('0');
             let form = if form.is_empty() || form.starts_with('.') {
                 format!("0{form}")

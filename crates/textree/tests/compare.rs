@@ -680,3 +680,81 @@ fn a_heading_of_small_words_that_changes_on_the_way_is_told() {
     let altered: Vec<_> = c.altered.iter().map(|a| a.line).collect();
     assert_eq!(altered, [3]);
 }
+
+#[test]
+fn a_time_is_the_same_however_it_is_written() {
+    for (source, written) in [
+        (
+            "interpreter is booked, thursday 10.30\n",
+            "The interpreter is booked for Thursday at 10:30.\n",
+        ),
+        (
+            "no walk-ins after three\n",
+            "Walk-ins are not taken after 15:00.\n",
+        ),
+        (
+            "단체 손님 수요일 세 시, 마흔 명\n",
+            "수요일 15:00에 단체 손님 40명이 온다.\n",
+        ),
+        (
+            "말리는 건 닷새, 신청 0명\n",
+            "말리는 데 5일이 걸린다. 신청한 사람은 없다.\n",
+        ),
+    ] {
+        let c = held(
+            &garden(),
+            &[append("텃밭/물주기.md", &format!("\n{written}"))],
+            source,
+        );
+        let words: Vec<_> = only(&c);
+        assert!(
+            !words
+                .iter()
+                .any(|w| w.starts_with(|c: char| c.is_ascii_digit())),
+            "{source}: {words:?}"
+        );
+        assert!(
+            c.added.iter().all(|a| a
+                .only
+                .iter()
+                .all(|w| !w.starts_with(|c: char| c.is_ascii_digit()))),
+            "{source}: {:?}",
+            c.added
+        );
+    }
+    // Another hour is another one.
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "\nThe interpreter is booked for Thursday at 11:30.\n",
+        )],
+        "interpreter is booked, thursday 10.30\n",
+    );
+    assert_eq!((c.missing.len(), c.added.len()), (1, 1));
+}
+
+#[test]
+fn a_sentence_in_other_words_is_told_once_with_what_may_stand_for_it() {
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "\nThe door at the back jams; raise it first and then push hard.\n",
+        )],
+        "back door sticks - lift, then shove\n",
+    );
+    let told: Vec<_> = c.missing.iter().map(|m| m.instead.is_some()).collect();
+    assert_eq!((told, c.added.len()), (vec![true], 0));
+    assert!(c.note.contains("missing with instead"));
+    // A number that the text does not have is told by itself.
+    let c = held(
+        &garden(),
+        &[append(
+            "텃밭/물주기.md",
+            "\nThe door at the back jams; raise it first and then push 3 times.\n",
+        )],
+        "back door sticks - lift, then shove\n",
+    );
+    assert_eq!((c.missing.len(), c.added.len()), (1, 1));
+}
