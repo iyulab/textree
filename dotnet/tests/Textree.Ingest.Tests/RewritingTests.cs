@@ -31,6 +31,18 @@ public sealed class RewritingTests
 
     private static bool Calls(string prompt) => prompt.Contains("whether the note means the document");
 
+    private static string Beside(string side, string found) => "{\"lines\": [{\"line\": \"N1\"" + string.Concat(
+        new[] { "number", "condition", "reason", "not", "doubt", "matter" }.Select(s => $", \"{s}\": \"{(s == side ? found : "nothing")}\"")) + "}]}";
+
+    /// <summary>The answer that the new line with a word is told by the old line about June.</summary>
+    private static string Known(string prompt, string word, string differs = "")
+    {
+        var lines = prompt.Split('\n');
+        var n = lines.First(l => l.StartsWith('N') && l.Contains(": ") && l.Contains(word, StringComparison.OrdinalIgnoreCase)).Split(':')[0];
+        var old = lines.First(l => l.Contains("| - June: every day.")).Split('|')[0];
+        return $$"""{"lines": [{"line": "{{n}}", "things": [{"thing": "June", "old": [{{old}}], "differs": "{{differs}}"}]}]}""";
+    }
+
     private static ScriptedChat Chat(string written, string pump = "document", string again = """{"lines": []}""", string document = "garden/watering.md") => new((prompt, _) =>
         Calls(prompt) ? $$"""{"names": [{"name": "{{Pump(prompt)}}", "is": "{{pump}}"}]}"""
         : Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2, 3], "document": "{{Shown(prompt, document)}}"}]}"""
@@ -183,12 +195,12 @@ public sealed class RewritingTests
     [Theory]
     // The model says it is there and nothing bears it out.
     [InlineData("""{"lines": []}""", true)]
-    [InlineData("""{"lines": [{"line": 1, "old": [8], "new": ""}]}""", false)]
+    [InlineData("every", false)]
     public async Task What_is_said_to_be_there_already_is_looked_up(string checkedAgain, bool written)
     {
         using var s = Garden();
         var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
-            : prompt.Contains("which of them a document says already") ? checkedAgain
+            : prompt.Contains("which of them a document says already") ? checkedAgain == "every" ? Known(prompt, "june") : checkedAgain
             : """{"lines": [{"pieces": ["2a"], "to": "T1"}], "already": [{"pieces": ["1a"], "in": "T1", "at": 8}]}""");
         var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("june, watering every day\nthe hose burst\n"), Rewrite, Ct);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
@@ -248,18 +260,31 @@ public sealed class RewritingTests
 
     [Theory]
     // Nothing new, and the old lines have every number: it is there already.
-    [InlineData("june: watering every day", "", false)]
-    [InlineData("june: watering every day", "from the well", true)]
+    [InlineData("june: watering every day", "", "number", "", false)]
     // Words that the old line has are nothing new.
-    [InlineData("june: watering every day", "every day", false)]
-    // Whatever the model says, another number or a doubt is news.
-    [InlineData("june: watering every 3 day", "", true)]
-    [InlineData("june: maybe every day", "", true)]
-    public async Task What_a_document_says_already_is_not_put_in_again(string note, string news, bool written)
+    [InlineData("june: watering every day", "every day", "number", "", false)]
+    // Where the model finds something new, the two are put side by side.
+    [InlineData("june: watering every day", "from the well", "reason", "news: from the well", true)]
+    // A difference that only one of the answers has is looked at too.
+    [InlineData("june: watering daily", "daily, not every day", "number", "Same.", true)]
+    [InlineData("june: watering daily", "daily, not every day", "number", "Same.", false, "every day")]
+    // Whatever the model says at first, a number the old lines do not have is put side by side with them.
+    [InlineData("june: watering every 3 day", "", "number", "news: 3", true)]
+    [InlineData("june: watering every 3 day", "", "number", "same", true)]
+    // An answer that is none is no "same".
+    [InlineData("june: watering daily", "daily", "number", "", true)]
+    // So is a doubt.
+    [InlineData("june: maybe every day", "", "doubt", "same", true)]
+    // What is called news is there when the old words for it are shown, and those are the old line's.
+    [InlineData("june: watering daily", "daily", "number", "news: daily", false, "every day")]
+    [InlineData("june: watering daily", "daily", "number", "news: daily", true, "each day")]
+    public async Task What_a_document_says_already_is_not_put_in_again(string note, string news, string side, string found, bool written, string shown = "")
     {
         using var s = Garden();
         var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
-            : prompt.Contains("which of them a document says already") ? $$"""{"lines": [{"line": 1, "old": [8], "new": "{{news}}"}]}"""
+            : prompt.Contains("is said to be news") ? $$"""{"claims": [{"claim": "N1.1", "new": "{{news}}", "old": "{{shown}}", "same": true}, {"claim": "N1.2", "new": "{{news}}", "old": "{{shown}}", "same": true}]}"""
+            : prompt.Contains("side by side") ? Beside(side, found)
+            : prompt.Contains("which of them a document says already") ? Known(prompt, "june", news)
             : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
         var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(note + "\nthe hose burst\n"), Rewrite, Ct);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
@@ -268,17 +293,83 @@ public sealed class RewritingTests
         Assert.Equal(written ? [] : ["- June: every day."], result.Already!.Select(a => a.There));
     }
 
+    [Theory]
+    // Looked at by itself the line tells nothing, and the folder's words for it are there.
+    [InlineData("june: watering daily", "June: every day", "", false)]
+    // The words shown are not the folder's.
+    [InlineData("june: watering daily", "June: each day", "", true)]
+    [InlineData("june: watering daily", "", "", true)]
+    // It tells something.
+    [InlineData("june: watering daily", "June: every day", "daily", true)]
+    // A number and a doubt are looked at by the code whatever the model says.
+    [InlineData("june: watering every 3 day", "June: every day", "", true)]
+    [InlineData("june: maybe watering daily", "June: every day", "", true)]
+    public async Task A_line_that_seemed_new_beside_others_is_looked_at_by_itself(string note, string there, string learn, bool written)
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+            : prompt.Contains("Would the line tell this reader anything") ? prompt.Contains("hose burst") ? """{"parts": [], "learn": "it burst"}"""
+                : $$"""{"parts": [{"tells": "june", "there": "{{there}}"}], "learn": "{{learn}}"}"""
+            : prompt.Contains("is said to be news") ? """{"claims": []}"""
+            : prompt.Contains("side by side") ? Beside("number", "news: daily")
+            : prompt.Contains("which of them a document says already") ? Known(prompt, "june", "daily")
+            : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(note + "\nthe hose burst\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains("- The hose burst\n", s.Read("garden/watering.md"));
+        Assert.Equal(written ? 0 : 1, result.Already!.Count);
+        Assert.Equal(written, s.Read("garden/watering.md").Contains("atering daily", StringComparison.Ordinal) || s.Read("garden/watering.md").Contains("every 3", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    // The reader is sent to the document: the line ties the two together, whatever the document says already.
+    [InlineData("""{"left_out": "how", "is": "written"}""", true)]
+    // It only names a thing that is called like the document.
+    [InlineData("""{"is": "thing"}""", false)]
+    // An answer that is none keeps the line.
+    [InlineData("""{"lines": []}""", true)]
+    public async Task A_line_that_sends_the_reader_to_a_document_is_kept_though_it_is_there_already(string sends, bool written)
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Calls(prompt) ? $$"""{"names": [{"name": "{{Pump(prompt)}}", "is": "document"}]}"""
+            : prompt.Contains("a piece of writing that the line leans on") ? sends
+            : Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+            : prompt.Contains("which of them a document says already") ? Known(prompt, "june")
+            : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("june: every day, as the pump care page has it\nthe hose burst\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Equal(written, s.Read("garden/watering.md").Contains("as the", StringComparison.Ordinal));
+        Assert.Equal(written ? 0 : 1, result.Already!.Count);
+    }
+
     [Fact]
     public async Task A_sentence_the_old_lines_have_nothing_of_is_put_in_whatever_the_model_says()
     {
         using var s = Garden();
         var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
-            : prompt.Contains("which of them a document says already") ? """{"lines": [{"line": 1, "old": [8], "new": ""}]}"""
+            : prompt.Contains("is said to be news") ? """{"claims": []}"""
+            : prompt.Contains("side by side") ? Beside("matter", "news: the ladder")
+            : prompt.Contains("which of them a document says already") ? Known(prompt, "june")
             : """{"lines": [{"pieces": ["1a", "1b"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
         var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("june: watering every day. neighbours borrow the long ladder sometimes\nthe hose burst\n"), Rewrite, Ct);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
         Assert.Contains("eighbours borrow the long ladder", s.Read("garden/watering.md"));
         Assert.Empty(result.Already!);
+    }
+
+    [Fact]
+    public async Task The_opening_of_a_note_is_left_out_when_all_the_rest_is_there_already()
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+            : prompt.Contains("which of them a document says already") ? Known(prompt, "june")[..^2] + """, {"line": "N1", "things": []}]}"""
+            : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("once more for those in the back\njune: watering every day\n"), Rewrite, Ct);
+        Assert.Equal(Watering, s.Read("garden/watering.md"));
+        Assert.True(result.Plan is null || new Folder(s.Root).Apply(result.Plan).Ok);
+        Assert.Equal(Watering, s.Read("garden/watering.md"));
+        Assert.Equal(1, Assert.Single(result.Dropped!).Line);
+        Assert.Equal(2, Assert.Single(result.Already!).Line);
     }
 
     [Theory]
