@@ -304,14 +304,21 @@ public sealed class RewritingTests
     // A number and a doubt are looked at by the code whatever the model says.
     [InlineData("june: watering every 3 day", "June: every day", "", true)]
     [InlineData("june: maybe watering daily", "June: every day", "", true)]
-    public async Task A_line_that_seemed_new_beside_others_is_looked_at_by_itself(string note, string there, string learn, bool written)
+    // Where the line beside the old one was the same on every side, saying the line again is not telling something,
+    [InlineData("june: watering daily", "June: every day", "june: watering daily", false, "same")]
+    // but the folder's words for it are still wanted,
+    [InlineData("june: watering daily", "June: each day", "june: watering daily", true, "same")]
+    [InlineData("june: watering daily", "", "june: watering daily", true, "same")]
+    // and the code still looks at the numbers.
+    [InlineData("june: watering every 3 day", "June: every day", "june: watering every 3 day", true, "same")]
+    public async Task A_line_that_seemed_new_beside_others_is_looked_at_by_itself(string note, string there, string learn, bool written, string beside = "news: daily")
     {
         using var s = Garden();
         var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
             : prompt.Contains("Would the line tell this reader anything") ? prompt.Contains("hose burst") ? """{"parts": [], "learn": "it burst"}"""
                 : $$"""{"parts": [{"tells": "june", "there": "{{there}}"}], "learn": "{{learn}}"}"""
             : prompt.Contains("is said to be news") ? """{"claims": []}"""
-            : prompt.Contains("side by side") ? Beside("number", "news: daily")
+            : prompt.Contains("side by side") ? Beside("number", beside)
             : prompt.Contains("which of them a document says already") ? Known(prompt, "june", "daily")
             : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
         var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(note + "\nthe hose burst\n"), Rewrite, Ct);
@@ -319,6 +326,27 @@ public sealed class RewritingTests
         Assert.Contains("- The hose burst\n", s.Read("garden/watering.md"));
         Assert.Equal(written ? 0 : 1, result.Already!.Count);
         Assert.Equal(written, s.Read("garden/watering.md").Contains("atering daily", StringComparison.Ordinal) || s.Read("garden/watering.md").Contains("every 3", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    // The folder has all the rest of the note: what opened it opens nothing, though it reads like a doubt.
+    [InlineData("june: every day\n", false)]
+    // Something else of the note is put in, and the opening with it.
+    [InlineData("june: every day\nthe hose burst\n", true)]
+    public async Task The_opening_of_a_note_that_is_there_already_is_left_out(string rest, bool written)
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [{{string.Join(", ", Enumerable.Range(1, rest.Count(c => c == '\n') + 1))}}], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+            : prompt.Contains("which of them a document says already") ? Known(prompt, "june").Replace("\"lines\": [", "\"lines\": [{\"line\": \"N1\", \"things\": []}, ", StringComparison.Ordinal)
+            : $$"""{"lines": [{{string.Join(", ", Enumerable.Range(1, rest.Count(c => c == '\n') + 1).Select(n => $$"""{"pieces": ["{{n}}a"], "to": "T1"}"""))}}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("maybe somebody writes this up\n" + rest), Rewrite, Ct);
+        if (result.Plan is { } plan)
+        {
+            Assert.True(new Folder(s.Root).Apply(plan).Ok);
+        }
+        Assert.Equal(written, s.Read("garden/watering.md").Contains("aybe somebody", StringComparison.Ordinal));
+        Assert.Single(result.Already!);
+        Assert.Equal(!written, result.Dropped?.Any(d => d.Text.Contains("maybe somebody")) ?? false);
     }
 
     [Theory]

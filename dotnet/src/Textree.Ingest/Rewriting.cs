@@ -516,6 +516,7 @@ public sealed partial class Ingester
             var about = new Dictionary<int, HashSet<int>>();
             var doubtful = new List<(int At, List<int> Old, List<string> Differs)>();
             var claimed = new List<(int At, List<int> Old, List<string> News)>();
+            var alike = new HashSet<int>();
             foreach (var o in Items(answer, "lines").Where(o => o["things"] is JsonArray))
             {
                 if (Named(o, given.Count) is not { } n)
@@ -577,6 +578,10 @@ public sealed partial class Ingester
                     // Anything that is not plainly said to be the same is news.
                     var news = Sides.Select(side => Text(o[side]).Trim()).Where(s => s.TrimEnd('.').ToLowerInvariant() is not ("same" or "nothing")).ToList();
                     var differs = doubtful[n - 1].Differs;
+                    if (news.Count == 0)
+                    {
+                        alike.Add(doubtful[n - 1].At);
+                    }
                     if (news.Count == 0 && differs.Count == 0)
                     {
                         await LeaveAsync(doubtful[n - 1].At, doubtful[n - 1].Old);
@@ -628,11 +633,16 @@ public sealed partial class Ingester
                     Would the line tell this reader anything? Loose talk, another order, a rounded or spelled-out number and other words for the same thing or person tell nothing new, and neither do a question that the line or the folder answers, a greeting, or who is speaking. Something new is another number, day, person or thing, a condition, reason, "only", "not", "until" or "maybe" that the folder does not have for this matter, one that the folder has and the line denies or drops so that another rule comes out, something that was done or happened, and that the line sends the reader to another note.
                     Take the line apart into what it tells: one part for each number, day, person, reason, condition, doubt or rule with what it is about. No part for a greeting, a question or a remark on the note itself. For every part copy the words of the folder that tell the same, sign for sign, in the folder's language.
                     Answer with JSON only: {"parts": [{"tells": "<one thing the line tells>", "there": "<the folder's words for it, or empty>"}], "learn": "<only what the reader learns from the line, or empty when nothing>"}
-                    """, shown) is not { } alone || !alone.ContainsKey("learn") || Text(alone["learn"]).Trim().Length > 0)
+                    """, shown) is not { } alone || !alone.ContainsKey("learn") || (Text(alone["learn"]).Trim() is var learn && learn.Length > 0 && !alike.Contains(n)))
                 {
                     continue;
                 }
                 var words = Items(alone, "parts").Select(p => Regex.Split(Text(p["there"]), @"\n|\.\.\.|…").Select(Bare).Where(w => w.Length > 0).ToList()).ToList();
+                // Side by side every side of it was the same: then one of two has to be wrong, and either the words or the verdict is enough.
+                if (alike.Contains(n) && learn.Length == 0 && words.Exists(w => w.Count > 0))
+                {
+                    words.RemoveAll(w => w.Count == 0);
+                }
                 if (words.Count > 0 && words.TrueForAll(w => w.Count > 0 && w.TrueForAll(x => Holds(folderText, x))))
                 {
                     var at = Enumerable.Range(1, old.Count).Where(at => Bare(old[at - 1].Text) is var line && words.Exists(w => w.Exists(x => Holds(line, x) || (line.Length > 0 && Holds(x, line))))).ToList();
@@ -645,12 +655,15 @@ public sealed partial class Ingester
             // How a note opens, and a remark on it, is no line of a document. Nothing that may be a fact goes this way.
             foreach (var own in idle.Select(n => given[n - 1].Pieces).Where(own => made.Exists(m => ReferenceEquals(m.Pieces, own)) && (known.Count > 0 || made.Count > 1)
                 && (known.Count > 0 || own.TrueForAll(p => p.Line == lines[0].Number || around.Talk.Contains(p.Line) || set.Contains(p)))
-                && !own.Exists(p => p.Text.Any(char.IsDigit) || IsUnsure(p.Text) || around.Calls.Exists(c => c.Line == p.Line))).ToList())
+                && (Opens(own) || !own.Exists(p => p.Text.Any(char.IsDigit) || IsUnsure(p.Text) || around.Calls.Exists(c => c.Line == p.Line)))).ToList())
             {
                 made.RemoveAll(m => ReferenceEquals(m.Pieces, own));
                 own.ForEach(p => left[p] = "it tells nothing by itself");
             }
             await OverAsync();
+
+            // The first line of a note of which the folder has all the rest opens nothing.
+            bool Opens(List<Copying.Piece> own) => known.Count > 0 && own.TrueForAll(p => p.Line == lines[0].Number) && made.TrueForAll(m => ReferenceEquals(m.Pieces, own));
 
             // An old line that a new one says otherwise stays where it is; whoever reads the result is told. Both have to be shown in
             // their own words: a new line that only tells more leaves the old one true.
