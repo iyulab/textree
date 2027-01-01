@@ -391,6 +391,15 @@ public sealed class RewritingTests
         Assert.All(result.StandsBeside, b => Assert.Equal(("garden/watering.md", "- June: every day."), (b.Path, b.Text)));
     }
 
+    [Theory]
+    [InlineData("바로 마셔도 되죠", true)]
+    [InlineData("내일도 여나요", true)]
+    [InlineData("사흘은 묵혀야 맛이 나요", false)]
+    [InlineData("저는 집에 가요", false)]
+    [InlineData("did she water the bed", true)]
+    [InlineData("Cy did it on friday", false)]
+    public void A_question_is_told_from_an_answer(string text, bool asks) => Assert.Equal(asks, new Copying.Piece(1, 0, text, "Ada").Asks);
+
     [Fact]
     public async Task A_question_goes_where_its_answer_goes()
     {

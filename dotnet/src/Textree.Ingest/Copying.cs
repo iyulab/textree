@@ -219,7 +219,7 @@ internal static partial class Copying
     private static partial Regex Ends();
 
     /// <summary>A question that a chat has without its mark.</summary>
-    [GeneratedRegex(@"^(?:(?:(?:and|but|so|or|ok|hey|oh|well|also) )?(?:did|does|do|has|have|is|are|can|could|will|would)|(?:\w+ )?(?:who|whose|what|when|where|why|how|from when|from where)) (?:i|you|he|she|it|we|they|the|there|many|much|long|about)\b|\b(?:when|where|who|how many|how much)$|^\S+(?: \S+)?(?:은|는)$|(?:나요|까요|가요|죠|는가|할까|될까)\W*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:(?:(?:and|but|so|or|ok|hey|oh|well|also) )?(?:did|does|do|has|have|is|are|can|could|will|would)|(?:\w+ )?(?:who|whose|what|when|where|why|how|from when|from where)) (?:i|you|he|she|it|we|they|the|there|many|much|long|about)\b|\b(?:when|where|who|how many|how much)$|^\S+(?: \S+)?(?:은|는)$|(?:(?<=\p{L})[나가]요|까요|죠|는가|할까|될까)\W*$", RegexOptions.IgnoreCase)]
     private static partial Regex Asking();
 
     [GeneratedRegex(@"[ㅋㅎㅠㅜㅇ]{2,}|(?<![\p{L}\p{N}])[ㅋㅎㅠㅜ](?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:lol|haha|btw|pls|omg)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
