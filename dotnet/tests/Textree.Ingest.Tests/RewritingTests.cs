@@ -307,6 +307,8 @@ public sealed class RewritingTests
     // What it is said to tell is looked for once more, and the folder's words for that are shown.
     [InlineData("june: watering daily", "June: every day", "daily", false, """{"n": 1, "there": "every day", "differs": "", "kind": "wording"}""")]
     [InlineData("june: watering daily", "", "", false, """{"n": 1, "there": "every day", "differs": "", "kind": "wording"}""")]
+    // Where they stand may be copied with them.
+    [InlineData("june: watering daily", "June: every day", "daily", false, """{"n": 1, "there": "garden/watering.md ## Schedule\n- June: every day.", "differs": "", "kind": "wording"}""")]
     // They are not the folder's, or it is new after all.
     [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "each day", "differs": "", "kind": "wording"}""")]
     [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "", "differs": "", "kind": "wording"}""")]

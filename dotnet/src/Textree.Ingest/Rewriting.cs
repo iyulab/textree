@@ -614,7 +614,9 @@ public sealed partial class Ingester
                 }
             }
             // Many lines side by side are easily mixed up: what is left over is looked at once more, each line by itself.
-            List<string> Shows(JsonNode? words) => Regex.Split(Text(words), @"\n|\.\.\.|…").Select(Bare).Where(w => w.Length > 0).ToList();
+            // Where the words stand is often copied with them, and is no part of them.
+            var heads = old.SelectMany(l => new[] { l.Doc.Path, l.Under, l.Doc.Path + " " + l.Under }).Select(Bare).Where(l => l.Length > 0).ToHashSet();
+            List<string> Shows(JsonNode? words) => Regex.Split(Text(words), @"\n|\.\.\.|…").Select(Bare).Where(w => w.Length > 0).ToList() is var all && all.Where(w => !heads.Contains(w)).ToList() is { Count: > 0 } said ? said : all;
             var folderText = Bare(string.Join('\n', old.Select(l => l.Under + "\n" + l.Text)));
             foreach (var n in Enumerable.Range(1, given.Count).Where(n => !idle.Contains(n) && (known.Count > 0 || doubtful.Exists(d => d.At == n)) && made.Exists(m => ReferenceEquals(m.Pieces, given[n - 1].Pieces))).Take(Looks).ToList())
             {
@@ -663,6 +665,7 @@ public sealed partial class Ingester
                         </line>
                         Said to be new:
                         {{string.Join('\n', open.Select((o, i) => $"{i + 1}. {Clip(Show(o), 300)}"))}}
+                        When the line is a question with its answer, only the answer is told: what the one who asks takes for granted is not.
                         For each of these:
                         - "there": the words of the folder that come nearest to it, copied sign for sign, or "" when nothing there is about it. They may stand in several lines: look at every line, for each thing it tells, and for every reason too ("no lids, they rust" may be told by "No lids." and "Damp eats the metal.").
                         - "differs": what the line has otherwise than those words, in one plain sentence, or "".
