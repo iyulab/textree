@@ -72,7 +72,7 @@ Ingester? ingester = null;
 if (endpoint is not null && model is not null)
 {
     var key = Environment.GetEnvironmentVariable("TEXTREE_LLM_KEY");
-    var client = new OpenAIClient(new ApiKeyCredential(string.IsNullOrEmpty(key) ? "none" : key), new OpenAIClientOptions { Endpoint = new Uri(endpoint) });
+    var client = new OpenAIClient(new ApiKeyCredential(string.IsNullOrEmpty(key) ? "none" : key), new OpenAIClientOptions { Endpoint = new Uri(endpoint), NetworkTimeout = TimeSpan.FromMinutes(5) });
     IChatClient chat = client.GetChatClient(model).AsIChatClient();
     ingester = temperature is null ? new Ingester(folder, chat) : new Ingester(folder, chat) { Sampling = new ChatOptions { Temperature = temperature } };
 }
