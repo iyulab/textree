@@ -58,7 +58,7 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
     public static string ProposalId(JsonNode plan) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(plan.ToJsonString())), 0, 10).ToLowerInvariant();
 
-    private async Task<IngestResult> RunAsync(IngestRequest request, IngestOptions options, IngestTrace trace, CancellationToken ct)
+    private async Task<IngestResult> RunAsync(IngestRequest request, IngestOptions options, IngestTrace trace, CancellationToken ct, Func<Hierarchy, List<string>, Task<Choice?>>? near = null)
     {
         var hierarchy = Hierarchy.Read(tree);
         var text = request.Text.Replace("\r\n", "\n");
@@ -89,7 +89,7 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
             {
                 if (!choices.ContainsKey(p) || refusals.ContainsKey(p))
                 {
-                    choices[p] = await WalkAsync(hierarchy, pieces[p], p + 1, refusals.GetValueOrDefault(p), options, trace, ct);
+                    choices[p] = (near is null || refusals.ContainsKey(p) ? null : await near(hierarchy, pieces[p])) ?? await WalkAsync(hierarchy, pieces[p], p + 1, refusals.GetValueOrDefault(p), options, trace, ct);
                 }
             }
             var (ops, placement) = Compose(hierarchy, pieces, choices);
@@ -841,11 +841,12 @@ public sealed partial class Ingester(DocumentTree tree, IChatClient chat, ISumma
         return Paragraphs.HeadingLevel(first) > 0 ? first.TrimStart('#').Trim() : null;
     }
 
-    private static string LinkLine(string folder, string target, string title)
+    private static string LinkLine(string folder, string target, string title, bool plain = false)
     {
         var relative = folder.Length == 0 ? target : target[(folder.Length + 1)..];
         var escaped = title.Replace("[", "\\[").Replace("]", "\\]");
-        var destination = string.Join("/", relative.Split('/').Select(Uri.EscapeDataString));
+        // Letters of any script may stand in a link as they are, which a reader of the source can read.
+        var destination = string.Join("/", relative.Split('/').Select(s => plain ? string.Concat(s.Select(c => char.IsLetterOrDigit(c) ? c.ToString() : Uri.EscapeDataString(c.ToString()))) : Uri.EscapeDataString(s)));
         return $"- [{escaped}]({destination})";
     }
 

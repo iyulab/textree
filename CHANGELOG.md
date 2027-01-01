@@ -48,9 +48,9 @@ Entries describe changes in Textree's own terms — never in terms of a particul
   about. The line has the text's own words, with that name in front when the pieces do not say it; the code adds the links to documents
   the text names and leaves the lines that are there as they are. The model words lines anew only when the text and the documents are
   in different languages. The result then
-  also has `compared`, `dropped` (what was left out, with why), `already` (lines a document has, in whatever words; one that sends the reader to that document is kept and linked), `verbatim` (lines the model did not
-  account for, put in word for word) and `stands_beside` (an old line that a new one says otherwise; both stay). A text that is written out goes in
-  as it is. Without the option, questions, plans and results are as before.
+  also has `compared`, `dropped` (what was left out, with why: small talk, and the opening of a note that tells nothing by itself), `already` (lines a document has, in whatever words; one that sends the reader to that document is kept and linked), `verbatim` (lines the model did not
+  account for, put in sign for sign) and `stands_beside` (an old line that a new one says otherwise, told only when the words that differ are in both lines; both stay). A text that is written out goes in
+  as it is, into the section of a long document that is about the same thing where there is one. Without the option, questions, plans and results are as before.
 
 ### Changed
 

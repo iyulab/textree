@@ -114,7 +114,7 @@ public sealed class RewritingTests
         Assert.Equal("planned", result.Outcome);
         Assert.Equal([1, 2, 3], Assert.Single(result.Verbatim!).Lines);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
-        Assert.Contains("- Drip lines on the back bed now, watering only if it has not rained\n", s.Read("garden/watering.md"));
+        Assert.Contains("- drip lines on the back bed now, watering only if it has not rained\n", s.Read("garden/watering.md"));
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class RewritingTests
         var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(Note), Rewrite, Ct);
         Assert.Equal([1, 2, 3], Assert.Single(result.Verbatim!).Lines);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
-        Assert.Contains("- Drip lines on the back bed now, watering only if it has not rained\n", s.Read("reading/books.md"));
+        Assert.Contains("- drip lines on the back bed now, watering only if it has not rained\n", s.Read("reading/books.md"));
         Assert.Contains(3000, limits);
     }
 
@@ -323,12 +323,14 @@ public sealed class RewritingTests
 
     [Theory]
     // The reader is sent to the document: the line ties the two together, whatever the document says already.
-    [InlineData("""{"left_out": "how", "is": "written"}""", true)]
+    [InlineData("""{"left_out": "how", "is": "written"}""", "and the pump care too", true)]
     // It only names a thing that is called like the document.
-    [InlineData("""{"is": "thing"}""", false)]
+    [InlineData("""{"is": "thing"}""", "and the pump care too", false)]
     // An answer that is none keeps the line.
-    [InlineData("""{"lines": []}""", true)]
-    public async Task A_line_that_sends_the_reader_to_a_document_is_kept_though_it_is_there_already(string sends, bool written)
+    [InlineData("""{"lines": []}""", "and the pump care too", true)]
+    // It says itself that there is something to read: nobody is asked.
+    [InlineData("""{"is": "thing"}""", "as the pump care page has it", true)]
+    public async Task A_line_that_sends_the_reader_to_a_document_is_kept_though_it_is_there_already(string sends, string words, bool written)
     {
         using var s = Garden();
         var chat = new ScriptedChat((prompt, _) => Calls(prompt) ? $$"""{"names": [{"name": "{{Pump(prompt)}}", "is": "document"}]}"""
@@ -336,10 +338,72 @@ public sealed class RewritingTests
             : Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
             : prompt.Contains("which of them a document says already") ? Known(prompt, "june")
             : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
-        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("june: every day, as the pump care page has it\nthe hose burst\n"), Rewrite, Ct);
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest($"june: every day, {words}\nthe hose burst\n"), Rewrite, Ct);
         Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
-        Assert.Equal(written, s.Read("garden/watering.md").Contains("as the", StringComparison.Ordinal));
+        Assert.Equal(written, s.Read("garden/watering.md").Contains("ump care", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(written ? 0 : 1, result.Already!.Count);
+    }
+
+    [Theory]
+    [InlineData("the coat goes back", "coat", 4)]
+    [InlineData("the coats go back", "coat", 4)]
+    [InlineData("a raincoat", "coat", -1)]
+    [InlineData("coating", "coat", -1)]
+    [InlineData("어제 온실에서는 추웠다", "온실", 3)]
+    [InlineData("온실장 이야기", "온실", -1)]
+    [InlineData("비온실", "온실", -1)]
+    public void A_name_is_found_as_a_word_of_its_own(string text, string name, int at) => Assert.Equal(at, Ingester.Word(text, name));
+
+    [Theory]
+    // The same hour by either clock.
+    [InlineData("Opens at 16:00.", "opens at 4", true)]
+    [InlineData("문은 오후 4시에 연다.", "16:00에 열어", true)]
+    [InlineData("Opens at 4 pm.", "opens at 16:00", true)]
+    [InlineData("Opens at 16:30.", "opens at 4:30", true)]
+    [InlineData("Opens at 16:00.", "opens at 5", false)]
+    [InlineData("It takes 4시간.", "16:00", false)]
+    // "You can" is no doubt; "it can be" is one.
+    [InlineData("물은 아침에 준다.", "아침에 물을 줄 수 있고", true)]
+    [InlineData("물은 아침에 준다.", "저녁일 수 있다", false)]
+    // What is waited for is not sure in the old line either.
+    [InlineData("We are waiting for the new pump.", "maybe the new pump comes", true)]
+    public void A_line_is_covered_when_no_number_and_no_doubt_is_new(string old, string line, bool covered) =>
+        Assert.Equal(covered, Ingester.Covers([old], [new Copying.Piece(1, 0, line, "")]));
+
+    [Theory]
+    [InlineData("june: every 3 days", "every day", "every 3 days", 1)]
+    // Words that are in neither line show nothing.
+    [InlineData("june: every 3 days", "daily", "every 3 days", 0)]
+    [InlineData("june: every 3 days", "every day", "twice a week", 0)]
+    public async Task An_old_line_that_no_longer_holds_is_told_when_both_lines_show_it(string note, string was, string now, int told)
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+            : prompt.Contains("no longer true once a new line is") ? $$"""{"over": [{"line": "N1", "old": {{prompt.Split('\n').First(l => l.Contains("June: every day")).Split('|')[0].Trim()}}, "was": "{{was}}", "now": "{{now}}"}]}"""
+            : prompt.Contains("is said to be news") ? """{"claims": []}"""
+            : prompt.Contains("side by side") ? Beside("number", "news: 3")
+            : prompt.Contains("which of them a document says already") ? Known(prompt, "june", "every 3 days")
+            : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(note + "\nthe hose burst\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        Assert.Contains("- June: every day.\n", s.Read("garden/watering.md"));
+        Assert.Equal(told, result.StandsBeside!.Count);
+        Assert.All(result.StandsBeside, b => Assert.Equal(("garden/watering.md", "- June: every day."), (b.Path, b.Text)));
+    }
+
+    [Fact]
+    public async Task A_question_goes_where_its_answer_goes()
+    {
+        using var s = Garden();
+        var chat = new ScriptedChat((prompt, _) => Calls(prompt) ? """{"names": []}"""
+            : Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2, 3], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+            : prompt.Contains("which of them a document says already") ? """{"lines": []}"""
+            : """{"lines": [{"pieces": ["1a", "2a"], "to": "T1"}, {"pieces": ["3a"], "to": "T1"}]}""");
+        var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest("Ada: the hose burst\nAda: who watered the back bed?\nBo: Cy did it on friday\n"), Rewrite, Ct);
+        Assert.True(new Folder(s.Root).Apply(result.Plan!).Ok);
+        var lines = s.Read("garden/watering.md").Split('\n');
+        Assert.Contains(lines, l => l.Contains("ho watered the back bed?") && l.Contains("Cy did it on friday"));
+        Assert.Contains(lines, l => l.Contains("hose burst") && !l.Contains("ho watered"));
     }
 
     [Fact]
