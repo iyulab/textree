@@ -304,21 +304,27 @@ public sealed class RewritingTests
     // A number and a doubt are looked at by the code whatever the model says.
     [InlineData("june: watering every 3 day", "June: every day", "", true)]
     [InlineData("june: maybe watering daily", "June: every day", "", true)]
-    // Where the line beside the old one was the same on every side, saying the line again is not telling something,
-    [InlineData("june: watering daily", "June: every day", "june: watering daily", false, "same")]
-    // but the folder's words for it are still wanted,
-    [InlineData("june: watering daily", "June: each day", "june: watering daily", true, "same")]
-    [InlineData("june: watering daily", "", "june: watering daily", true, "same")]
-    // and the code still looks at the numbers.
-    [InlineData("june: watering every 3 day", "June: every day", "june: watering every 3 day", true, "same")]
-    public async Task A_line_that_seemed_new_beside_others_is_looked_at_by_itself(string note, string there, string learn, bool written, string beside = "news: daily")
+    // What it is said to tell is looked for once more, and the folder's words for that are shown.
+    [InlineData("june: watering daily", "June: every day", "daily", false, """{"n": 1, "there": "every day", "differs": "", "kind": "wording"}""")]
+    [InlineData("june: watering daily", "", "", false, """{"n": 1, "there": "every day", "differs": "", "kind": "wording"}""")]
+    // They are not the folder's, or it is new after all.
+    [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "each day", "differs": "", "kind": "wording"}""")]
+    [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "", "differs": "", "kind": "wording"}""")]
+    [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "every day", "differs": "it is daily now"}""")]
+    [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "every day", "differs": "", "kind": "amount"}""")]
+    // One of two is not looked at: nothing is left out.
+    [InlineData("june: watering daily", "", "daily", true, """{"n": 1, "there": "every day", "differs": "", "kind": "wording"}""")]
+    // The code still looks at the numbers.
+    [InlineData("june: watering every 3 day", "June: every day", "every 3", true, """{"n": 1, "there": "every day", "differs": "", "kind": "wording"}""")]
+    public async Task A_line_that_seemed_new_beside_others_is_looked_at_by_itself(string note, string there, string learn, bool written, string again = "")
     {
         using var s = Garden();
         var chat = new ScriptedChat((prompt, _) => Sorts(prompt) ? $$"""{"finished": false, "parts": [{"about": "watering", "lines": [1, 2], "document": "{{Shown(prompt, "garden/watering.md")}}"}]}"""
+            : prompt.Contains("Said to be new:") ? $$"""{"checked": [{{again}}]}"""
             : prompt.Contains("Would the line tell this reader anything") ? prompt.Contains("hose burst") ? """{"parts": [], "learn": "it burst"}"""
                 : $$"""{"parts": [{"tells": "june", "there": "{{there}}"}], "learn": "{{learn}}"}"""
             : prompt.Contains("is said to be news") ? """{"claims": []}"""
-            : prompt.Contains("side by side") ? Beside("number", beside)
+            : prompt.Contains("side by side") ? Beside("number", "news: daily")
             : prompt.Contains("which of them a document says already") ? Known(prompt, "june", "daily")
             : """{"lines": [{"pieces": ["1a"], "to": "T1"}, {"pieces": ["2a"], "to": "T1"}]}""");
         var result = await new Ingester(new Folder(s.Root), chat).IngestAsync(new IngestRequest(note + "\nthe hose burst\n"), Rewrite, Ct);
