@@ -311,7 +311,8 @@ public sealed class RewritingTests
     [InlineData("june: watering daily", "June: every day", "daily", false, """{"n": 1, "there": "garden/watering.md ## Schedule\n- June: every day.", "differs": "", "kind": "wording"}""")]
     // They are not the folder's, or it is new after all.
     [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "each day", "differs": "", "kind": "wording"}""")]
-    [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "", "differs": "", "kind": "wording"}""")]
+    [InlineData("june: watering daily", "", "", true, """{"n": 1, "there": "", "differs": "", "kind": "wording"}""")]
+    [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "", "differs": "", "kind": "nothing there"}""")]
     [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "every day", "differs": "it is daily now"}""")]
     [InlineData("june: watering daily", "June: every day", "daily", true, """{"n": 1, "there": "every day", "differs": "", "kind": "amount"}""")]
     // One of two is not looked at: nothing is left out.

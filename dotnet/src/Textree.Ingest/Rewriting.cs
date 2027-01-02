@@ -665,7 +665,6 @@ public sealed partial class Ingester
                         </line>
                         Said to be new:
                         {{string.Join('\n', open.Select((o, i) => $"{i + 1}. {Clip(Show(o), 300)}"))}}
-                        When the line is a question with its answer, only the answer is told: what the one who asks takes for granted is not.
                         For each of these:
                         - "there": the words of the folder that come nearest to it, copied sign for sign, or "" when nothing there is about it. They may stand in several lines: look at every line, for each thing it tells, and for every reason too ("no lids, they rust" may be told by "No lids." and "Damp eats the metal.").
                         - "differs": what the line has otherwise than those words, in one plain sentence, or "".
@@ -683,7 +682,7 @@ public sealed partial class Ingester
                         continue;
                     }
                     var found = Items(checkedOnce, "checked").Where(c => Text(c["kind"]).Trim() == "wording").GroupBy(c => Numbers(c["n"]).FirstOrDefault()).ToDictionary(c => c.Key, c => Shows(c.First()["there"]));
-                    if (!Enumerable.Range(1, open.Count).All(i => found.TryGetValue(i, out var w) && w.Count > 0))
+                    if (!Enumerable.Range(1, open.Count).All(found.ContainsKey))
                     {
                         continue;
                     }
